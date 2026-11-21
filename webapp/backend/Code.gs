@@ -179,6 +179,81 @@ var HEADER_DEFS = {
   'Archive': ORDERS_HEADERS.concat(['Archived Date'])
 };
 
+/* ==========================================================================
+ * Finance & Virtual Funds module — entirely NEW sheets. No existing table
+ * above is touched by the finance engine; it only reads Orders/Payments
+ * data through the existing list actions for linking (read-only).
+ * ========================================================================== */
+
+var FINANCE_SHEETS = {
+  LEDGERS: 'Finance Ledgers',
+  TRANSACTIONS: 'Finance Transactions',
+  TRANSFERS: 'Finance Transfers',
+  RECONCILIATIONS: 'Finance Reconciliations',
+  SETTINGS: 'Finance Settings'
+};
+
+/** Fixed ledger IDs seeded by ensureFinanceSetup (stable across installs). */
+var POOL_LEDGER_ID = 'POOL';            // Undistributed income (to be allocated)
+var DIANA_SALARY_LEDGER_ID = 'LED-03';  // Diana's Salary (target 700,000/month)
+var EMERGENCY_LEDGER_ID = 'LED-05';     // Business Emergency Fund (3-6 months target)
+
+var FINANCE_LEDGERS_COLS = { id: 1, name: 2, percentage: 3, openingBalance: 4,
+  targetMonthly: 5, notes: 6 };
+var FINANCE_TX_COLS = { id: 1, date: 2, type: 3, ledgerId: 4, category: 5,
+  description: 6, amount: 7, method: 8, reference: 9, orderId: 10,
+  paymentId: 11, placementId: 12, notes: 13 };
+var FINANCE_TRANSFERS_COLS = { id: 1, date: 2, fromLedgerId: 3, toLedgerId: 4,
+  amount: 5, notes: 6 };
+var FINANCE_RECON_COLS = { id: 1, date: 2, bankBalance: 3, ledgerTotal: 4,
+  difference: 5, notes: 6 };
+
+var FINANCE_HEADER_DEFS = {
+  'Finance Ledgers': ['Ledger ID', 'Ledger Name', 'Percentage',
+    'Opening Balance', 'Monthly Target', 'Notes'],
+  'Finance Transactions': ['Transaction ID', 'Date', 'Type', 'Ledger ID',
+    'Category', 'Description', 'Amount', 'Method', 'Reference', 'Order ID',
+    'Payment ID', 'Placement ID', 'Notes'],
+  'Finance Transfers': ['Transfer ID', 'Date', 'From Ledger', 'To Ledger',
+    'Amount', 'Notes'],
+  'Finance Reconciliations': ['Reconciliation ID', 'Date',
+    'Bank Balance (CRDB)', 'Ledgers Total', 'Difference', 'Notes'],
+  'Finance Settings': ['Key', 'Value']
+};
+
+/** The six virtual ledgers + the undistributed pool. Percentages follow the
+ *  business rules: Operations 15%, Working Capital 30%, Diana's Salary 25%,
+ *  Savings & Expansion 15%, Emergency Fund 10%, Tax & Obligations 5%.
+ *  Percentages apply to the DISTRIBUTABLE balance (income after direct job
+ *  costs and debts are deducted) — never to gross revenue. */
+var DEFAULT_FINANCE_LEDGERS = [
+  { id: 'LED-01', name: 'Operations', percentage: 15, openingBalance: 0,
+    targetMonthly: 0,
+    notes: 'Gharama za ofisi, marketing, internet, mawasiliano na usafiri wa ofisi.' },
+  { id: 'LED-02', name: 'Working Capital', percentage: 30, openingBalance: 0,
+    targetMonthly: 0,
+    notes: 'Malipo ya wafanyakazi, vifaa, chemicals na gharama za kuendesha kazi.' },
+  { id: 'LED-03', name: "Diana's Salary", percentage: 25, openingBalance: 0,
+    targetMonthly: 700000,
+    notes: 'Mshahara wa Diana — target Tsh 700,000 kwa mwezi. Usilipe zaidi ya salio lililopo.' },
+  { id: 'LED-04', name: 'Business Savings & Expansion', percentage: 15,
+    openingBalance: 0, targetMonthly: 0,
+    notes: 'Akiba ya kukuza biashara, kununua mashine, kupanua biashara na miradi mipya.' },
+  { id: 'LED-05', name: 'Business Emergency Fund', percentage: 10,
+    openingBalance: 0, targetMonthly: 0,
+    notes: 'Fedha za dharura. Target: gharama za kawaida za biashara za miezi 3-6.' },
+  { id: 'LED-06', name: 'Tax & Obligations', percentage: 5, openingBalance: 0,
+    targetMonthly: 0,
+    notes: 'Kodi, leseni, vibali na majukumu mengine ya kisheria.' },
+  { id: 'POOL', name: 'Undistributed (To Be Allocated)', percentage: 0,
+    openingBalance: 0, targetMonthly: 0,
+    notes: 'Mapato yanasubiri kugawanywa kwenye ledgers 6 kulingana na asilimia.' }
+];
+
+var FINANCE_TX_TYPES = { INCOME: 'Income', EXPENSE: 'Expense', ALLOCATION: 'Allocation' };
+
+var DEFAULT_FINANCE_SETTINGS = { autoAllocate: 'YES', emergencyTargetMonths: 3 };
+
 /** Default settings seeded on a fresh sheet (from the supplied catalog). */
 var DEFAULT_SETTINGS = [
   ['Business Name', 'Dee Cleaners'],
@@ -328,6 +403,7 @@ function apiRequest(params) {
     // auth first — an unauthenticated request must never mutate the workbook
     if (!checkAuth(params)) throw new Error('Unauthorized: invalid or missing API key');
     ensureSetup();
+    ensureFinanceSetup();
     var action = String(params.action || '');
     if (!action) throw new Error('Missing "action" parameter');
     var data = params.data !== undefined && params.data !== null ? params.data : params;
@@ -429,6 +505,17 @@ function handleAction(action, d) {
     // dashboard & reports
     case 'getDashboard': return getDashboard(d);
     case 'getReport': return getReport(d);
+    // finance & virtual funds (separate sheets — existing actions unchanged)
+    case 'getFinanceData': return getFinanceData();
+    case 'createFinanceTransaction': return createFinanceTransaction(d);
+    case 'updateFinanceTransaction': return updateFinanceTransaction(d);
+    case 'deleteFinanceTransaction': return deleteFinanceTransaction(d);
+    case 'allocateUndistributed': return allocateUndistributed(d);
+    case 'createLedgerTransfer': return createLedgerTransfer(d);
+    case 'deleteLedgerTransfer': return deleteLedgerTransfer(d);
+    case 'createReconciliation': return createReconciliation(d);
+    case 'updateFinanceLedger': return updateFinanceLedger(d);
+    case 'updateFinanceSettings': return updateFinanceSettings(d);
     default:
       throw new Error('Unknown action: ' + action);
   }
@@ -2667,3 +2754,555 @@ function weekKey(iso) {
 
 function monthKey(iso) { return String(iso).slice(0, 7); }
 function yearKey(iso) { return String(iso).slice(0, 4); }
+
+/* ==========================================================================
+ * Finance & Virtual Funds module
+ * --------------------------------------------------------------------------
+ * One CRDB account, six independent virtual ledgers (plus an undistributed
+ * pool). Balances are always DERIVED from rows — never stored — so every
+ * entry updates them automatically:
+ *
+ *   ledger balance = openingBalance
+ *                  + income rows          (money in from customers/other)
+ *                  + allocation rows      (share of distributed income)
+ *                  - expense rows         (money out)
+ *                  + transfers in - transfers out
+ *
+ *   pool balance   = openingBalance
+ *                  + income rows          (gross income lands here first)
+ *                  - expense rows         (direct job costs / debts deducted
+ *                                          BEFORE allocation — percentages
+ *                                          apply to the remainder, never to
+ *                                          gross revenue)
+ *                  - allocation rows      (distributed to the six ledgers)
+ *                  + transfers in - transfers out
+ *
+ * Every mutation returns the full getFinanceData() payload so the frontend
+ * re-renders once. Existing sheets (Orders, Payments, Expenses, …) are only
+ * READ here for linking (read-only integration) — never written.
+ * ========================================================================== */
+
+/** Idempotent setup for the finance sheets. Runs on every request, after
+ *  ensureSetup(). Only creates missing sheets/headers/seed rows — existing
+ *  finance records are never touched. */
+function ensureFinanceSetup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  for (var name in FINANCE_HEADER_DEFS) {
+    var sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+      sheet.getRange(1, 1).setValue('DEE CLEANERS — ' + name.toUpperCase());
+      sheet.getRange(HEADER_ROW, 1, 1, FINANCE_HEADER_DEFS[name].length)
+        .setValues([FINANCE_HEADER_DEFS[name]]);
+      sheet.getRange(HEADER_ROW, 1, 1, FINANCE_HEADER_DEFS[name].length)
+        .setFontWeight('bold');
+    } else {
+      ensureHeaders(sheet, FINANCE_HEADER_DEFS[name]);
+    }
+  }
+
+  // Finance Settings defaults (additive)
+  var finSet = readFinanceSettings();
+  var changed = false;
+  for (var key in DEFAULT_FINANCE_SETTINGS) {
+    if (!(key in finSet)) { finSet[key] = DEFAULT_FINANCE_SETTINGS[key]; changed = true; }
+  }
+  if (changed) writeFinanceSettings(finSet);
+
+  // Seed the six ledgers + pool on a fresh sheet (additive, matched by id)
+  var led = ss.getSheetByName(FINANCE_SHEETS.LEDGERS);
+  var ids = readRows(FINANCE_SHEETS.LEDGERS, 1).map(function (r) { return String(r[0]); });
+  for (var i = 0; i < DEFAULT_FINANCE_LEDGERS.length; i++) {
+    var def = DEFAULT_FINANCE_LEDGERS[i];
+    if (ids.indexOf(def.id) === -1) {
+      var row = Math.max(led.getLastRow() + 1, DATA_START_ROW);
+      led.getRange(row, 1, 1, 6).setValues([[def.id, def.name, def.percentage,
+        def.openingBalance, def.targetMonthly, def.notes]]);
+      ids.push(def.id);
+    }
+  }
+}
+
+function readFinanceSettings() {
+  var rows = readRows(FINANCE_SHEETS.SETTINGS, 2);
+  var out = {};
+  for (var i = 0; i < rows.length; i++) {
+    var k = clean(rows[i][0]);
+    if (k) out[k] = clean(rows[i][1]);
+  }
+  return out;
+}
+
+function writeFinanceSettings(settings) {
+  var sheet = sh(FINANCE_SHEETS.SETTINGS);
+  var keys = Object.keys(settings);
+  sheet.getRange(DATA_START_ROW, 1, Math.max(keys.length, 1), 2)
+    .setValues(keys.length ? keys.map(function (k) { return [k, String(settings[k])]; })
+      : [['', '']]);
+  var last = sheet.getLastRow();
+  if (last > DATA_START_ROW + Math.max(keys.length, 1) - 1) {
+    sheet.getRange(DATA_START_ROW + keys.length, 1,
+      last - (DATA_START_ROW + keys.length) + 1, 2).clearContent();
+  }
+}
+
+function financeLedgerRows() {
+  return readRows(FINANCE_SHEETS.LEDGERS, 6).map(function (row) {
+    return {
+      id: clean(row[0]), name: clean(row[1]), percentage: num(row[2]),
+      openingBalance: num(row[3]), targetMonthly: num(row[4]), notes: clean(row[5])
+    };
+  }).filter(function (l) { return l.id; });
+}
+
+function financeTxRows() {
+  return readRows(FINANCE_SHEETS.TRANSACTIONS, 13).map(function (row) {
+    return {
+      id: clean(row[0]), date: strDate(row[1]), type: clean(row[2]),
+      ledgerId: clean(row[3]), category: clean(row[4]), description: clean(row[5]),
+      amount: num(row[6]), method: clean(row[7]), reference: clean(row[8]),
+      orderId: clean(row[9]), paymentId: clean(row[10]), placementId: clean(row[11]),
+      notes: clean(row[12])
+    };
+  }).filter(function (t) { return t.id; });
+}
+
+function financeTransferRows() {
+  return readRows(FINANCE_SHEETS.TRANSFERS, 6).map(function (row) {
+    return {
+      id: clean(row[0]), date: strDate(row[1]), fromLedgerId: clean(row[2]),
+      toLedgerId: clean(row[3]), amount: num(row[4]), notes: clean(row[5])
+    };
+  }).filter(function (t) { return t.id; });
+}
+
+function financeReconRows() {
+  return readRows(FINANCE_SHEETS.RECONCILIATIONS, 6).map(function (row) {
+    return {
+      id: clean(row[0]), date: strDate(row[1]), bankBalance: num(row[2]),
+      ledgerTotal: num(row[3]), difference: num(row[4]), notes: clean(row[5])
+    };
+  }).filter(function (r) { return r.id; });
+}
+
+function txRowToArray(x) {
+  var arr = new Array(13);
+  arr[FINANCE_TX_COLS.id - 1] = x.id;
+  arr[FINANCE_TX_COLS.date - 1] = x.date;
+  arr[FINANCE_TX_COLS.type - 1] = x.type;
+  arr[FINANCE_TX_COLS.ledgerId - 1] = x.ledgerId;
+  arr[FINANCE_TX_COLS.category - 1] = x.category;
+  arr[FINANCE_TX_COLS.description - 1] = x.description;
+  arr[FINANCE_TX_COLS.amount - 1] = x.amount;
+  arr[FINANCE_TX_COLS.method - 1] = x.method;
+  arr[FINANCE_TX_COLS.reference - 1] = x.reference;
+  arr[FINANCE_TX_COLS.orderId - 1] = x.orderId;
+  arr[FINANCE_TX_COLS.paymentId - 1] = x.paymentId;
+  arr[FINANCE_TX_COLS.placementId - 1] = x.placementId;
+  arr[FINANCE_TX_COLS.notes - 1] = x.notes;
+  return arr;
+}
+
+/** Delete a finance row by shifting everything below it up (same pattern as
+ *  deleteExpense). */
+function deleteFinanceRow(sheetName, rowNumber, nCols) {
+  var sheet = sh(sheetName);
+  var last = sheet.getLastRow();
+  if (rowNumber < last) {
+    var below = sheet.getRange(rowNumber + 1, 1, last - rowNumber, nCols).getValues();
+    sheet.getRange(rowNumber, 1, below.length, nCols).setValues(below);
+  }
+  sheet.getRange(last, 1, 1, nCols).clearContent();
+}
+
+function financeLedgerById(id) {
+  return financeLedgerRows().filter(function (l) { return l.id === id; })[0] || null;
+}
+
+/* --------------------------------------------------------------------------
+ * getFinanceData — the single read endpoint for the whole Finance module.
+ * Returns ledgers (with computed balances), transactions, transfers,
+ * reconciliations, settings and derived totals/emergency/salary info.
+ * ------------------------------------------------------------------------ */
+
+function getFinanceData() {
+  var ledgers = financeLedgerRows();
+  var txs = financeTxRows().map(function (t, i) {
+    t.row = DATA_START_ROW + i;
+    return t;
+  });
+  var transfers = financeTransferRows().map(function (t, i) {
+    t.row = DATA_START_ROW + i;
+    return t;
+  });
+  var recons = financeReconRows();
+  var settings = readFinanceSettings();
+  var emMonths = Math.min(6, Math.max(3, num(settings.emergencyTargetMonths) || 3));
+
+  // Sum allocation rows (they move money FROM the pool into the ledgers).
+  var totalAllocated = sum(txs.filter(function (t) {
+    return t.type === FINANCE_TX_TYPES.ALLOCATION;
+  }).map(function (t) { return t.amount; }));
+
+  var views = ledgers.map(function (l) {
+    var isPool = l.id === POOL_LEDGER_ID;
+    var income = sum(txs.filter(function (t) {
+      return t.ledgerId === l.id && t.type === FINANCE_TX_TYPES.INCOME;
+    }).map(function (t) { return t.amount; }));
+    var expense = sum(txs.filter(function (t) {
+      return t.ledgerId === l.id && t.type === FINANCE_TX_TYPES.EXPENSE;
+    }).map(function (t) { return t.amount; }));
+    var allocIn = isPool ? 0 : sum(txs.filter(function (t) {
+      return t.ledgerId === l.id && t.type === FINANCE_TX_TYPES.ALLOCATION;
+    }).map(function (t) { return t.amount; }));
+    var transferIn = sum(transfers.filter(function (t) {
+      return t.toLedgerId === l.id;
+    }).map(function (t) { return t.amount; }));
+    var transferOut = sum(transfers.filter(function (t) {
+      return t.fromLedgerId === l.id;
+    }).map(function (t) { return t.amount; }));
+    var balance = l.openingBalance + income + allocIn - expense +
+      transferIn - transferOut - (isPool ? totalAllocated : 0);
+    return {
+      id: l.id, name: l.name, percentage: l.percentage,
+      openingBalance: l.openingBalance, targetMonthly: l.targetMonthly,
+      notes: l.notes, isPool: isPool,
+      income: income, expense: expense, allocationIn: allocIn,
+      transferIn: transferIn, transferOut: transferOut,
+      balance: balance
+    };
+  });
+  var pool = views.filter(function (v) { return v.isPool; })[0] || null;
+  var main = views.filter(function (v) { return !v.isPool; });
+
+  var totalPortfolio = sum(views.map(function (v) { return v.balance; }));
+  var lastRecon = recons.length ? recons[recons.length - 1] : null;
+
+  // Emergency Fund: target = N months of average normal business expenses.
+  var em = views.filter(function (v) { return v.id === EMERGENCY_LEDGER_ID; })[0] || null;
+  var expByMonth = {};
+  txs.forEach(function (t) {
+    if (t.type !== FINANCE_TX_TYPES.EXPENSE || t.ledgerId === POOL_LEDGER_ID) return;
+    var m = t.date.slice(0, 7);
+    expByMonth[m] = (expByMonth[m] || 0) + t.amount;
+  });
+  var lastMonths = Object.keys(expByMonth).sort().slice(-3);
+  var avgMonthly = lastMonths.length ?
+    Math.round(sum(lastMonths.map(function (m) { return expByMonth[m]; })) / lastMonths.length) : 0;
+  var emTarget = avgMonthly * emMonths;
+  var emergency = em ? {
+    balance: em.balance, target: emTarget, avgMonthlyExpense: avgMonthly,
+    targetMonths: emMonths, reached: emTarget > 0 && em.balance >= emTarget,
+    progressPct: emTarget > 0 ? Math.min(100, Math.round(em.balance / emTarget * 100)) : 0
+  } : null;
+
+  // Diana's Salary: target Tsh 700,000/month (editable on the ledger row).
+  var diana = views.filter(function (v) { return v.id === DIANA_SALARY_LEDGER_ID; })[0] || null;
+  var dianaInfo = diana ? {
+    balance: diana.balance,
+    target: diana.targetMonthly || 700000,
+    remaining: diana.balance - (diana.targetMonthly || 700000)
+  } : null;
+
+  // Last-12-months income vs expense series for the dashboard charts.
+  var months = {};
+  var nowM = todayISO().slice(0, 7);
+  var start = new Date(nowM + '-01T00:00:00');
+  start.setMonth(start.getMonth() - 11);
+  for (var mi = 0; mi < 12; mi++) {
+    var dM = new Date(start);
+    dM.setMonth(start.getMonth() + mi);
+    var k = dM.getFullYear() + '-' + pad(dM.getMonth() + 1, 2);
+    months[k] = { date: k, income: 0, expense: 0 };
+  }
+  txs.forEach(function (t) {
+    var m = t.date.slice(0, 7);
+    if (!months[m]) return;
+    if (t.type === FINANCE_TX_TYPES.INCOME) months[m].income += t.amount;
+    if (t.type === FINANCE_TX_TYPES.EXPENSE && t.ledgerId !== POOL_LEDGER_ID) months[m].expense += t.amount;
+  });
+  var monthlySeries = Object.keys(months).sort().map(function (m) { return months[m]; });
+
+  return {
+    ledgers: views,
+    pool: pool,
+    transactions: txs.sort(function (a, b) {
+      return a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1;
+    }),
+    transfers: transfers,
+    reconciliations: recons,
+    settings: {
+      autoAllocate: settings.autoAllocate !== 'NO',
+      emergencyTargetMonths: emMonths
+    },
+    totals: {
+      portfolio: totalPortfolio,
+      bankBalance: lastRecon ? lastRecon.bankBalance : null,
+      difference: lastRecon ? lastRecon.difference : null,
+      lastReconDate: lastRecon ? lastRecon.date : ''
+    },
+    emergency: emergency,
+    diana: dianaInfo,
+    charts: {
+      monthlySeries: monthlySeries,
+      allocation: main.map(function (v) { return { label: v.name, value: v.percentage }; })
+    },
+    generatedAt: todayISO()
+  };
+}
+
+/* --------------------------------------------------------------------------
+ * Transactions (income & expense records)
+ * ------------------------------------------------------------------------ */
+
+/** Create an income or expense transaction.
+ *  Income lands in the pool; optional direct job costs and debts are
+ *  deducted BEFORE allocation (percentages apply to what remains — never to
+ *  gross revenue). When autoAllocate is on, the pool is distributed
+ *  immediately after the entry. */
+function createFinanceTransaction(d) {
+  var type = clean(d.type) === FINANCE_TX_TYPES.EXPENSE ? FINANCE_TX_TYPES.EXPENSE : FINANCE_TX_TYPES.INCOME;
+  var amount = num(d.amount);
+  if (amount <= 0) throw new Error('Amount must be greater than zero');
+  var ledgerId = clean(d.ledgerId);
+  if (!ledgerId) ledgerId = type === FINANCE_TX_TYPES.INCOME ? POOL_LEDGER_ID : '';
+  if (!financeLedgerById(ledgerId)) throw new Error('Ledger not found: ' + ledgerId);
+  if (type === FINANCE_TX_TYPES.EXPENSE && ledgerId === POOL_LEDGER_ID) {
+    throw new Error('Direct pool expenses are added with the income entry (direct costs / debts).');
+  }
+  var date = validDate(d.date);
+  var desc = clean(d.description);
+  if (!desc) desc = type === FINANCE_TX_TYPES.INCOME ? 'Business income' : 'Expense';
+  var base = {
+    date: date, method: clean(d.method), reference: clean(d.reference),
+    orderId: clean(d.orderId), paymentId: clean(d.paymentId),
+    placementId: clean(d.placementId)
+  };
+  var rows = [Object.assign({}, base, {
+    id: newId('FTX', FINANCE_SHEETS.TRANSACTIONS, 1), type: type, ledgerId: ledgerId,
+    category: clean(d.category) || (type === FINANCE_TX_TYPES.INCOME ? 'Business Income' : 'General'),
+    description: desc, amount: amount, notes: clean(d.notes)
+  })];
+  if (type === FINANCE_TX_TYPES.INCOME && ledgerId === POOL_LEDGER_ID) {
+    var directCosts = Math.max(0, num(d.directCosts));
+    var debts = Math.max(0, num(d.debts));
+    if (directCosts > 0) {
+      rows.push(Object.assign({}, base, {
+        id: newId('FTX', FINANCE_SHEETS.TRANSACTIONS, 1), type: FINANCE_TX_TYPES.EXPENSE,
+        ledgerId: POOL_LEDGER_ID, category: 'Direct Job Cost',
+        description: 'Direct costs deducted before allocation — ' + desc, amount: directCosts, notes: ''
+      }));
+    }
+    if (debts > 0) {
+      rows.push(Object.assign({}, base, {
+        id: newId('FTX', FINANCE_SHEETS.TRANSACTIONS, 1), type: FINANCE_TX_TYPES.EXPENSE,
+        ledgerId: POOL_LEDGER_ID, category: 'Debt Payment',
+        description: 'Debt deducted before allocation — ' + desc, amount: debts, notes: ''
+      }));
+    }
+  }
+  var sheet = sh(FINANCE_SHEETS.TRANSACTIONS);
+  for (var i = 0; i < rows.length; i++) {
+    var dest = Math.max(sheet.getLastRow() + 1, DATA_START_ROW);
+    sheet.getRange(dest, 1, 1, 13).setValues([txRowToArray(rows[i])]);
+  }
+  var settings = readFinanceSettings();
+  // Auto-allocate only when something actually remains after direct costs and
+  // debts — if the deduction exceeds the income, the pool simply shows the
+  // shortfall instead of failing after the rows were already written.
+  if (type === FINANCE_TX_TYPES.INCOME && ledgerId === POOL_LEDGER_ID &&
+      settings.autoAllocate !== 'NO' &&
+      amount - Math.max(0, num(d.directCosts)) - Math.max(0, num(d.debts)) > 0) {
+    allocateUndistributed({ date: date });
+  }
+  return getFinanceData();
+}
+
+/** Edit a transaction's fields. Allocation rows are engine-managed and can
+ *  only be deleted (never edited), so the percentages stay auditable. */
+function updateFinanceTransaction(d) {
+  var id = clean(d.id);
+  if (!id) throw new Error('Transaction ID is required');
+  var rowIdx = findRowByValue(FINANCE_SHEETS.TRANSACTIONS, 1, id);
+  if (rowIdx < 0) throw new Error('Transaction not found: ' + id);
+  var oldRow = sh(FINANCE_SHEETS.TRANSACTIONS).getRange(rowIdx, 1, 1, 13).getValues()[0];
+  var oldType = clean(oldRow[FINANCE_TX_COLS.type - 1]);
+  if (oldType === FINANCE_TX_TYPES.ALLOCATION) {
+    throw new Error('Allocation rows are managed automatically — delete one to undo part of a distribution.');
+  }
+  var x = {
+    id: id,
+    date: d.date !== undefined ? validDate(d.date) : strDate(oldRow[FINANCE_TX_COLS.date - 1]),
+    type: oldType,
+    ledgerId: clean(oldRow[FINANCE_TX_COLS.ledgerId - 1]),
+    category: d.category !== undefined ? clean(d.category) : clean(oldRow[FINANCE_TX_COLS.category - 1]),
+    description: d.description !== undefined ? clean(d.description) : clean(oldRow[FINANCE_TX_COLS.description - 1]),
+    amount: d.amount !== undefined ? Math.max(0, num(d.amount)) : num(oldRow[FINANCE_TX_COLS.amount - 1]),
+    method: d.method !== undefined ? clean(d.method) : clean(oldRow[FINANCE_TX_COLS.method - 1]),
+    reference: d.reference !== undefined ? clean(d.reference) : clean(oldRow[FINANCE_TX_COLS.reference - 1]),
+    orderId: d.orderId !== undefined ? clean(d.orderId) : clean(oldRow[FINANCE_TX_COLS.orderId - 1]),
+    paymentId: d.paymentId !== undefined ? clean(d.paymentId) : clean(oldRow[FINANCE_TX_COLS.paymentId - 1]),
+    placementId: d.placementId !== undefined ? clean(d.placementId) : clean(oldRow[FINANCE_TX_COLS.placementId - 1]),
+    notes: d.notes !== undefined ? clean(d.notes) : clean(oldRow[FINANCE_TX_COLS.notes - 1])
+  };
+  if (x.amount <= 0) throw new Error('Amount must be greater than zero');
+  sh(FINANCE_SHEETS.TRANSACTIONS).getRange(rowIdx, 1, 1, 13).setValues([txRowToArray(x)]);
+  return getFinanceData();
+}
+
+function deleteFinanceTransaction(d) {
+  var id = clean(d.id);
+  if (!id) throw new Error('Transaction ID is required');
+  var rowIdx = findRowByValue(FINANCE_SHEETS.TRANSACTIONS, 1, id);
+  if (rowIdx < 0) throw new Error('Transaction not found: ' + id);
+  deleteFinanceRow(FINANCE_SHEETS.TRANSACTIONS, rowIdx, 13);
+  return getFinanceData();
+}
+
+/* --------------------------------------------------------------------------
+ * Automatic fund allocation
+ * ------------------------------------------------------------------------ */
+
+/** Distribute the entire undistributed pool across the six ledgers using
+ *  their percentages. Rounding differences land in the last ledger so the
+ *  sum always equals exactly what was in the pool. */
+function allocateUndistributed(d) {
+  var views = getFinanceData().ledgers;
+  var pool = views.filter(function (v) { return v.isPool; })[0];
+  if (!pool || pool.balance <= 0) {
+    throw new Error('Hakuna fedha za kugawa — the Undistributed pool is empty.');
+  }
+  var main = views.filter(function (v) { return !v.isPool; });
+  var pctTotal = sum(main.map(function (v) { return v.percentage; }));
+  if (pctTotal <= 0) throw new Error('Total ledger percentages must be greater than zero');
+  var allocated = 0;
+  var shares = main.map(function (l, i) {
+    var share = (i === main.length - 1) ? (pool.balance - allocated) :
+      Math.round(pool.balance * (l.percentage / pctTotal));
+    if (share < 0) share = 0;
+    allocated += share;
+    return { ledger: l, amount: share };
+  });
+  var date = validDate(d && d.date);
+  for (var s = 0; s < shares.length; s++) {
+    if (shares[s].amount <= 0) continue;
+    var row = txRowToArray({
+      id: newId('FTX', FINANCE_SHEETS.TRANSACTIONS, 1),
+      date: date, type: FINANCE_TX_TYPES.ALLOCATION, ledgerId: shares[s].ledger.id,
+      category: 'Fund Allocation',
+      description: 'Auto-allocation ' + shares[s].ledger.percentage + '% of distributable income',
+      amount: shares[s].amount, method: '', reference: '', orderId: '',
+      paymentId: '', placementId: '', notes: ''
+    });
+    var sheet = sh(FINANCE_SHEETS.TRANSACTIONS);
+    var dest = Math.max(sheet.getLastRow() + 1, DATA_START_ROW);
+    sheet.getRange(dest, 1, 1, 13).setValues([row]);
+  }
+  return getFinanceData();
+}
+
+/* --------------------------------------------------------------------------
+ * Transfers between ledgers
+ * ------------------------------------------------------------------------ */
+
+function createLedgerTransfer(d) {
+  var fromId = clean(d.fromLedgerId);
+  var toId = clean(d.toLedgerId);
+  var amount = num(d.amount);
+  if (amount <= 0) throw new Error('Transfer amount must be greater than zero');
+  if (!fromId || !toId) throw new Error('From and To ledgers are required');
+  if (fromId === toId) throw new Error('From and To ledgers must be different');
+  var views = getFinanceData().ledgers;
+  var from = views.filter(function (v) { return v.id === fromId; })[0];
+  var to = views.filter(function (v) { return v.id === toId; })[0];
+  if (!from) throw new Error('Source ledger not found: ' + fromId);
+  if (!to) throw new Error('Destination ledger not found: ' + toId);
+  if (from.balance < amount) {
+    throw new Error('Salio halitoshi — ' + from.name + ' has ' + from.balance +
+      ' but the transfer needs ' + amount + '.');
+  }
+  var t = {
+    id: newId('FTR', FINANCE_SHEETS.TRANSFERS, 1),
+    date: validDate(d.date), fromLedgerId: fromId, toLedgerId: toId,
+    amount: amount, notes: clean(d.notes)
+  };
+  var sheet = sh(FINANCE_SHEETS.TRANSFERS);
+  var dest = Math.max(sheet.getLastRow() + 1, DATA_START_ROW);
+  sheet.getRange(dest, 1, 1, 6).setValues([[t.id, t.date, t.fromLedgerId,
+    t.toLedgerId, t.amount, t.notes]]);
+  return getFinanceData();
+}
+
+function deleteLedgerTransfer(d) {
+  var id = clean(d.id);
+  if (!id) throw new Error('Transfer ID is required');
+  var rowIdx = findRowByValue(FINANCE_SHEETS.TRANSFERS, 1, id);
+  if (rowIdx < 0) throw new Error('Transfer not found: ' + id);
+  deleteFinanceRow(FINANCE_SHEETS.TRANSFERS, rowIdx, 6);
+  return getFinanceData();
+}
+
+/* --------------------------------------------------------------------------
+ * CRDB bank reconciliation
+ * ------------------------------------------------------------------------ */
+
+/** Record the actual CRDB bank balance. The system stores the ledgers total
+ *  at that moment plus the difference, so Diana can always see the gap
+ *  between the real account and the virtual funds. */
+function createReconciliation(d) {
+  var bank = num(d.bankBalance);
+  if (clean(d.bankBalance) === '' || !isFinite(bank)) {
+    throw new Error('Bank balance (CRDB) is required');
+  }
+  var data = getFinanceData();
+  var r = {
+    id: newId('REC', FINANCE_SHEETS.RECONCILIATIONS, 1),
+    date: validDate(d.date), bankBalance: bank,
+    ledgerTotal: data.totals.portfolio,
+    difference: bank - data.totals.portfolio,
+    notes: clean(d.notes)
+  };
+  var sheet = sh(FINANCE_SHEETS.RECONCILIATIONS);
+  var dest = Math.max(sheet.getLastRow() + 1, DATA_START_ROW);
+  sheet.getRange(dest, 1, 1, 6).setValues([[r.id, r.date, r.bankBalance,
+    r.ledgerTotal, r.difference, r.notes]]);
+  return getFinanceData();
+}
+
+/* --------------------------------------------------------------------------
+ * Ledger + finance settings
+ * ------------------------------------------------------------------------ */
+
+function updateFinanceLedger(d) {
+  var id = clean(d.id);
+  var led = financeLedgerById(id);
+  if (!led) throw new Error('Ledger not found: ' + id);
+  if (id === POOL_LEDGER_ID) {
+    throw new Error('The Undistributed pool ledger cannot be edited.');
+  }
+  var pct = num(d.percentage);
+  if (pct < 0 || pct > 100) throw new Error('Percentage must be between 0 and 100');
+  var rowIdx = findRowByValue(FINANCE_SHEETS.LEDGERS, 1, id);
+  if (rowIdx < 0) throw new Error('Ledger row not found: ' + id);
+  sh(FINANCE_SHEETS.LEDGERS).getRange(rowIdx, 1, 1, 6).setValues([[
+    id,
+    d.name !== undefined && clean(d.name) ? clean(d.name) : led.name,
+    pct,
+    Math.max(0, num(d.openingBalance)),
+    Math.max(0, num(d.targetMonthly)),
+    d.notes !== undefined ? clean(d.notes) : led.notes
+  ]]);
+  return getFinanceData();
+}
+
+function updateFinanceSettings(d) {
+  var settings = readFinanceSettings();
+  if (d.autoAllocate !== undefined) {
+    settings.autoAllocate = d.autoAllocate ? 'YES' : 'NO';
+  }
+  if (d.emergencyTargetMonths !== undefined) {
+    settings.emergencyTargetMonths = String(Math.min(6, Math.max(3, num(d.emergencyTargetMonths) || 3)));
+  }
+  writeFinanceSettings(settings);
+  return getFinanceData();
+}

@@ -221,7 +221,14 @@ const db = {
   complaints: [],      // CMP-
   replacements: [],    // REP-
   attendance: [],      // ATT-
-  reminders: []        // REM- { id, customer, issue, dueDay, nextDue, lastSent, notes }
+  reminders: [],       // REM- { id, customer, issue, dueDay, nextDue, lastSent, notes }
+  // Finance & Virtual Funds module (mirrors Code.gs — separate collections,
+  // existing ones above are never touched by the finance engine)
+  financeLedgers: [],       // { id, name, percentage, openingBalance, targetMonthly, notes }
+  financeTransactions: [],  // { id, date, type, ledgerId, category, description, amount,
+                            //   method, reference, orderId, paymentId, placementId, notes }
+  financeTransfers: [],     // { id, date, fromLedgerId, toLedgerId, amount, notes }
+  financeReconciliations: [] // { id, date, bankBalance, ledgerTotal, difference, notes }
 };
 
 const idCounters = {};
@@ -527,6 +534,99 @@ function seed() {
       dueDay: clampDay(todayDay - 2), nextDue: daysAgo(2), lastSent: '', notes: '' },
     { id: newId('REM'), customer: 'Baraka Mushi', issue: 'Monthly sofa cleaning reminder',
       dueDay: clampDay(todayDay + 5), nextDue: firstDueForDay(todayDay + 5), lastSent: '', notes: 'Customer requested monthly clean' }
+  );
+
+  // ---- finance & virtual funds: six ledgers + undistributed pool
+  db.financeLedgers.push(
+    { id: 'LED-01', name: 'Operations', percentage: 15, openingBalance: 200000, targetMonthly: 0,
+      notes: 'Gharama za ofisi, marketing, internet, mawasiliano na usafiri wa ofisi.' },
+    { id: 'LED-02', name: 'Working Capital', percentage: 30, openingBalance: 800000, targetMonthly: 0,
+      notes: 'Malipo ya wafanyakazi, vifaa, chemicals na gharama za kuendesha kazi.' },
+    { id: 'LED-03', name: "Diana's Salary", percentage: 25, openingBalance: 700000, targetMonthly: 700000,
+      notes: 'Mshahara wa Diana — target Tsh 700,000 kwa mwezi. Usilipe zaidi ya salio lililopo.' },
+    { id: 'LED-04', name: 'Business Savings & Expansion', percentage: 15, openingBalance: 1000000, targetMonthly: 0,
+      notes: 'Akiba ya kukuza biashara, kununua mashine, kupanua biashara na miradi mipya.' },
+    { id: 'LED-05', name: 'Business Emergency Fund', percentage: 10, openingBalance: 1500000, targetMonthly: 0,
+      notes: 'Fedha za dharura. Target: gharama za kawaida za biashara za miezi 3-6.' },
+    { id: 'LED-06', name: 'Tax & Obligations', percentage: 5, openingBalance: 150000, targetMonthly: 0,
+      notes: 'Kodi, leseni, vibali na majukumu mengine ya kisheria.' },
+    { id: 'POOL', name: 'Undistributed (To Be Allocated)', percentage: 0, openingBalance: 0, targetMonthly: 0,
+      notes: 'Mapato yanasubiri kugawanywa kwenye ledgers 6 kulingana na asilimia.' }
+  );
+
+  // Income 1 (daysAgo 6): 480,000 gross — 80,000 direct costs = 400,000 distributable
+  db.financeTransactions.push(
+    { id: newId('FTX'), date: daysAgo(6), type: 'Income', ledgerId: 'POOL', category: 'Business Income',
+      description: 'House cleaning payments', amount: 480000, method: 'Bank Transfer', reference: 'CRB-4401',
+      orderId: 'DC-0006', paymentId: 'PAY-0004', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(6), type: 'Expense', ledgerId: 'POOL', category: 'Direct Job Cost',
+      description: 'Direct costs deducted before allocation — House cleaning payments', amount: 80000,
+      method: 'Bank Transfer', reference: 'CRB-4401', orderId: 'DC-0006', paymentId: 'PAY-0004', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(6), type: 'Allocation', ledgerId: 'LED-01', category: 'Fund Allocation',
+      description: 'Auto-allocation 15% of distributable income', amount: 60000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(6), type: 'Allocation', ledgerId: 'LED-02', category: 'Fund Allocation',
+      description: 'Auto-allocation 30% of distributable income', amount: 120000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(6), type: 'Allocation', ledgerId: 'LED-03', category: 'Fund Allocation',
+      description: 'Auto-allocation 25% of distributable income', amount: 100000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(6), type: 'Allocation', ledgerId: 'LED-04', category: 'Fund Allocation',
+      description: 'Auto-allocation 15% of distributable income', amount: 60000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(6), type: 'Allocation', ledgerId: 'LED-05', category: 'Fund Allocation',
+      description: 'Auto-allocation 10% of distributable income', amount: 40000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(6), type: 'Allocation', ledgerId: 'LED-06', category: 'Fund Allocation',
+      description: 'Auto-allocation 5% of distributable income', amount: 20000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' }
+  );
+
+  // Income 2 (daysAgo 2): 200,000 gross — 50,000 debt = 150,000 distributable
+  db.financeTransactions.push(
+    { id: newId('FTX'), date: daysAgo(2), type: 'Income', ledgerId: 'POOL', category: 'Commission Income',
+      description: 'Househelp placement commission (Rose Mlay, 6 Months)', amount: 200000, method: 'Cash',
+      reference: '', orderId: '', paymentId: '', placementId: 'PL-0001', notes: '' },
+    { id: newId('FTX'), date: daysAgo(2), type: 'Expense', ledgerId: 'POOL', category: 'Debt Payment',
+      description: 'Debt deducted before allocation — Househelp placement commission (Rose Mlay, 6 Months)',
+      amount: 50000, method: 'Cash', reference: '', orderId: '', paymentId: '', placementId: 'PL-0001', notes: '' },
+    { id: newId('FTX'), date: daysAgo(2), type: 'Allocation', ledgerId: 'LED-01', category: 'Fund Allocation',
+      description: 'Auto-allocation 15% of distributable income', amount: 22500, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(2), type: 'Allocation', ledgerId: 'LED-02', category: 'Fund Allocation',
+      description: 'Auto-allocation 30% of distributable income', amount: 45000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(2), type: 'Allocation', ledgerId: 'LED-03', category: 'Fund Allocation',
+      description: 'Auto-allocation 25% of distributable income', amount: 37500, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(2), type: 'Allocation', ledgerId: 'LED-04', category: 'Fund Allocation',
+      description: 'Auto-allocation 15% of distributable income', amount: 22500, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(2), type: 'Allocation', ledgerId: 'LED-05', category: 'Fund Allocation',
+      description: 'Auto-allocation 10% of distributable income', amount: 15000, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(2), type: 'Allocation', ledgerId: 'LED-06', category: 'Fund Allocation',
+      description: 'Auto-allocation 5% of distributable income', amount: 7500, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: '' }
+  );
+
+  // Expenses per ledger (working capital, operations, salary, emergency, tax)
+  db.financeTransactions.push(
+    { id: newId('FTX'), date: daysAgo(1), type: 'Expense', ledgerId: 'LED-03', category: "Diana's Salary",
+      description: 'Monthly salary — Diana', amount: 700000, method: 'Bank Transfer', reference: '',
+      orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(3), type: 'Expense', ledgerId: 'LED-01', category: 'Communications',
+      description: 'Internet & phone bundles', amount: 50000, method: 'M-Pesa', reference: '',
+      orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(4), type: 'Expense', ledgerId: 'LED-02', category: 'Chemicals & Supplies',
+      description: 'Cleaning chemicals restock', amount: 120000, method: 'Cash', reference: '',
+      orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(5), type: 'Expense', ledgerId: 'LED-05', category: 'Emergency Use',
+      description: 'Vacuum machine repair (emergency)', amount: 250000, method: 'Cash', reference: '',
+      orderId: '', paymentId: '', placementId: '', notes: '' },
+    { id: newId('FTX'), date: daysAgo(30), type: 'Expense', ledgerId: 'LED-06', category: 'Tax Payment',
+      description: 'Business licence instalment', amount: 100000, method: 'Bank Transfer', reference: '',
+      orderId: '', paymentId: '', placementId: '', notes: '' }
+  );
+
+  // Transfer: top up the emergency fund from savings
+  db.financeTransfers.push(
+    { id: newId('FTR'), date: daysAgo(10), fromLedgerId: 'LED-04', toLedgerId: 'LED-05',
+      amount: 200000, notes: 'Top-up emergency fund towards 3-month target' }
+  );
+
+  // Reconciliation: CRDB statement vs virtual ledgers (portfolio 3,680,000)
+  db.financeReconciliations.push(
+    { id: newId('REC'), date: daysAgo(0), bankBalance: 3800000, ledgerTotal: 3680000,
+      difference: 120000, notes: 'Cash received not yet deposited at the bank' }
   );
 
   // decorate all orders with computed fields
@@ -1374,9 +1474,291 @@ function handleAction(action, d) {
 
     case 'getDashboard': return getDashboard();
     case 'getReport': return getReport(d);
+
+    // ---- finance & virtual funds (mirrors Code.gs exactly) ----
+    case 'getFinanceData': return getFinanceData();
+    case 'createFinanceTransaction': return createFinanceTransaction(d);
+    case 'updateFinanceTransaction': return updateFinanceTransaction(d);
+    case 'deleteFinanceTransaction': return deleteFinanceTransaction(d);
+    case 'allocateUndistributed': return allocateUndistributed(d);
+    case 'createLedgerTransfer': return createLedgerTransfer(d);
+    case 'deleteLedgerTransfer': return deleteLedgerTransfer(d);
+    case 'createReconciliation': return createReconciliation(d);
+    case 'updateFinanceLedger': return updateFinanceLedger(d);
+    case 'updateFinanceSettings': return updateFinanceSettings(d);
     default: throw new Error('Unknown action: ' + action);
   }
 }
+
+/* --------------------------------------------------------------------------
+ * Finance & Virtual Funds module (mirrors Code.gs)
+ * ------------------------------------------------------------------------ */
+const POOL_LEDGER_ID = 'POOL';
+const DIANA_SALARY_LEDGER_ID = 'LED-03';
+const EMERGENCY_LEDGER_ID = 'LED-05';
+const financeSettings = { autoAllocate: 'YES', emergencyTargetMonths: 3 };
+
+const getFinanceData = () => {
+  const ledgers = db.financeLedgers.map(l => Object.assign({}, l));
+  const txs = db.financeTransactions.slice().sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.id).localeCompare(b.id));
+  const transfers = db.financeTransfers.slice();
+  const recons = db.financeReconciliations.slice();
+  const emMonths = Math.min(6, Math.max(3, num(financeSettings.emergencyTargetMonths) || 3));
+
+  const totalAllocated = sum(txs.filter(t => t.type === 'Allocation').map(t => t.amount));
+  const views = ledgers.map(l => {
+    const isPool = l.id === POOL_LEDGER_ID;
+    const income = sum(txs.filter(t => t.ledgerId === l.id && t.type === 'Income').map(t => t.amount));
+    const expense = sum(txs.filter(t => t.ledgerId === l.id && t.type === 'Expense').map(t => t.amount));
+    const allocationIn = isPool ? 0 :
+      sum(txs.filter(t => t.ledgerId === l.id && t.type === 'Allocation').map(t => t.amount));
+    const transferIn = sum(transfers.filter(t => t.toLedgerId === l.id).map(t => t.amount));
+    const transferOut = sum(transfers.filter(t => t.fromLedgerId === l.id).map(t => t.amount));
+    const balance = l.openingBalance + income + allocationIn - expense +
+      transferIn - transferOut - (isPool ? totalAllocated : 0);
+    return Object.assign({}, l, {
+      isPool, income, expense, allocationIn, transferIn, transferOut, balance
+    });
+  });
+  const pool = views.find(v => v.isPool) || null;
+  const main = views.filter(v => !v.isPool);
+  const totalPortfolio = sum(views.map(v => v.balance));
+  const lastRecon = recons.length ? recons[recons.length - 1] : null;
+
+  // Emergency Fund: target = N months of average normal business expenses
+  const em = views.find(v => v.id === EMERGENCY_LEDGER_ID) || null;
+  const expByMonth = {};
+  txs.forEach(t => {
+    if (t.type !== 'Expense' || t.ledgerId === POOL_LEDGER_ID) return;
+    const m = t.date.slice(0, 7);
+    expByMonth[m] = (expByMonth[m] || 0) + t.amount;
+  });
+  const lastMonths = Object.keys(expByMonth).sort().slice(-3);
+  const avgMonthly = lastMonths.length ?
+    Math.round(sum(lastMonths.map(m => expByMonth[m])) / lastMonths.length) : 0;
+  const emTarget = avgMonthly * emMonths;
+  const emergency = em ? {
+    balance: em.balance, target: emTarget, avgMonthlyExpense: avgMonthly,
+    targetMonths: emMonths, reached: emTarget > 0 && em.balance >= emTarget,
+    progressPct: emTarget > 0 ? Math.min(100, Math.round(em.balance / emTarget * 100)) : 0
+  } : null;
+
+  // Diana's Salary: monthly target (default 700,000)
+  const diana = views.find(v => v.id === DIANA_SALARY_LEDGER_ID) || null;
+  const dianaInfo = diana ? {
+    balance: diana.balance, target: diana.targetMonthly || 700000,
+    remaining: diana.balance - (diana.targetMonthly || 700000)
+  } : null;
+
+  // Last-12-months income vs expense series
+  const months = {};
+  const now = new Date();
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    months[k] = { date: k, income: 0, expense: 0 };
+  }
+  txs.forEach(t => {
+    const m = t.date.slice(0, 7);
+    if (!months[m]) return;
+    if (t.type === 'Income') months[m].income += t.amount;
+    if (t.type === 'Expense' && t.ledgerId !== POOL_LEDGER_ID) months[m].expense += t.amount;
+  });
+
+  return {
+    ledgers: views,
+    pool,
+    transactions: txs,
+    transfers,
+    reconciliations: recons,
+    settings: { autoAllocate: financeSettings.autoAllocate !== 'NO', emergencyTargetMonths: emMonths },
+    totals: {
+      portfolio: totalPortfolio,
+      bankBalance: lastRecon ? lastRecon.bankBalance : null,
+      difference: lastRecon ? lastRecon.difference : null,
+      lastReconDate: lastRecon ? lastRecon.date : ''
+    },
+    emergency,
+    diana: dianaInfo,
+    charts: {
+      monthlySeries: Object.keys(months).sort().map(m => months[m]),
+      allocation: main.map(v => ({ label: v.name, value: v.percentage }))
+    },
+    generatedAt: todayISO()
+  };
+};
+
+const createFinanceTransaction = d => {
+  const type = clean(d.type) === 'Expense' ? 'Expense' : 'Income';
+  const amount = num(d.amount);
+  if (amount <= 0) throw new Error('Amount must be greater than zero');
+  let ledgerId = clean(d.ledgerId);
+  if (!ledgerId) ledgerId = type === 'Income' ? POOL_LEDGER_ID : '';
+  if (!db.financeLedgers.some(l => l.id === ledgerId)) throw new Error('Ledger not found: ' + ledgerId);
+  if (type === 'Expense' && ledgerId === POOL_LEDGER_ID) {
+    throw new Error('Direct pool expenses are added with the income entry (direct costs / debts).');
+  }
+  const date = validDate(d.date);
+  let desc = clean(d.description);
+  if (!desc) desc = type === 'Income' ? 'Business income' : 'Expense';
+  const base = {
+    date, method: clean(d.method), reference: clean(d.reference),
+    orderId: clean(d.orderId), paymentId: clean(d.paymentId), placementId: clean(d.placementId)
+  };
+  db.financeTransactions.push(Object.assign({}, base, {
+    id: newId('FTX'), type, ledgerId,
+    category: clean(d.category) || (type === 'Income' ? 'Business Income' : 'General'),
+    description: desc, amount, notes: clean(d.notes)
+  }));
+  if (type === 'Income' && ledgerId === POOL_LEDGER_ID) {
+    const directCosts = Math.max(0, num(d.directCosts));
+    const debts = Math.max(0, num(d.debts));
+    if (directCosts > 0) db.financeTransactions.push(Object.assign({}, base, {
+      id: newId('FTX'), type: 'Expense', ledgerId: POOL_LEDGER_ID, category: 'Direct Job Cost',
+      description: `Direct costs deducted before allocation — ${desc}`, amount: directCosts, notes: ''
+    }));
+    if (debts > 0) db.financeTransactions.push(Object.assign({}, base, {
+      id: newId('FTX'), type: 'Expense', ledgerId: POOL_LEDGER_ID, category: 'Debt Payment',
+      description: `Debt deducted before allocation — ${desc}`, amount: debts, notes: ''
+    }));
+  }
+  // Auto-allocate only when something remains after direct costs and debts
+  // (same guard as Code.gs — avoids failing after the rows were written).
+  if (type === 'Income' && ledgerId === POOL_LEDGER_ID &&
+      financeSettings.autoAllocate !== 'NO' &&
+      amount - Math.max(0, num(d.directCosts)) - Math.max(0, num(d.debts)) > 0) {
+    allocateUndistributed({ date });
+  }
+  return getFinanceData();
+};
+
+const updateFinanceTransaction = d => {
+  const id = clean(d.id);
+  if (!id) throw new Error('Transaction ID is required');
+  const t = db.financeTransactions.find(x => x.id === id);
+  if (!t) throw new Error('Transaction not found: ' + id);
+  if (t.type === 'Allocation') {
+    throw new Error('Allocation rows are managed automatically — delete one to undo part of a distribution.');
+  }
+  if (d.date !== undefined) t.date = validDate(d.date);
+  if (d.category !== undefined) t.category = clean(d.category);
+  if (d.description !== undefined) t.description = clean(d.description);
+  if (d.amount !== undefined) t.amount = Math.max(0, num(d.amount));
+  if (d.method !== undefined) t.method = clean(d.method);
+  if (d.reference !== undefined) t.reference = clean(d.reference);
+  if (d.orderId !== undefined) t.orderId = clean(d.orderId);
+  if (d.paymentId !== undefined) t.paymentId = clean(d.paymentId);
+  if (d.placementId !== undefined) t.placementId = clean(d.placementId);
+  if (d.notes !== undefined) t.notes = clean(d.notes);
+  if (t.amount <= 0) throw new Error('Amount must be greater than zero');
+  return getFinanceData();
+};
+
+const deleteFinanceTransaction = d => {
+  const id = clean(d.id);
+  if (!id) throw new Error('Transaction ID is required');
+  const idx = db.financeTransactions.findIndex(x => x.id === id);
+  if (idx < 0) throw new Error('Transaction not found: ' + id);
+  db.financeTransactions.splice(idx, 1);
+  return getFinanceData();
+};
+
+const allocateUndistributed = d => {
+  const views = getFinanceData().ledgers;
+  const pool = views.find(v => v.isPool);
+  if (!pool || pool.balance <= 0) {
+    throw new Error('Hakuna fedha za kugawa — the Undistributed pool is empty.');
+  }
+  const main = views.filter(v => !v.isPool);
+  const pctTotal = sum(main.map(v => v.percentage));
+  if (pctTotal <= 0) throw new Error('Total ledger percentages must be greater than zero');
+  let allocated = 0;
+  const shares = main.map((l, i) => {
+    const share = i === main.length - 1 ? (pool.balance - allocated) :
+      Math.round(pool.balance * (l.percentage / pctTotal));
+    const amt = Math.max(0, share);
+    allocated += amt;
+    return { ledger: l, amount: amt };
+  });
+  const date = validDate(d && d.date);
+  shares.forEach(s => {
+    if (s.amount <= 0) return;
+    db.financeTransactions.push({
+      id: newId('FTX'), date, type: 'Allocation', ledgerId: s.ledger.id,
+      category: 'Fund Allocation',
+      description: `Auto-allocation ${s.ledger.percentage}% of distributable income`,
+      amount: s.amount, method: '', reference: '', orderId: '', paymentId: '', placementId: '', notes: ''
+    });
+  });
+  return getFinanceData();
+};
+
+const createLedgerTransfer = d => {
+  const fromId = clean(d.fromLedgerId);
+  const toId = clean(d.toLedgerId);
+  const amount = num(d.amount);
+  if (amount <= 0) throw new Error('Transfer amount must be greater than zero');
+  if (!fromId || !toId) throw new Error('From and To ledgers are required');
+  if (fromId === toId) throw new Error('From and To ledgers must be different');
+  const views = getFinanceData().ledgers;
+  const from = views.find(v => v.id === fromId);
+  const to = views.find(v => v.id === toId);
+  if (!from) throw new Error('Source ledger not found: ' + fromId);
+  if (!to) throw new Error('Destination ledger not found: ' + toId);
+  if (from.balance < amount) {
+    throw new Error(`Salio halitoshi — ${from.name} has ${from.balance} but the transfer needs ${amount}.`);
+  }
+  db.financeTransfers.push({
+    id: newId('FTR'), date: validDate(d.date), fromLedgerId: fromId,
+    toLedgerId: toId, amount, notes: clean(d.notes)
+  });
+  return getFinanceData();
+};
+
+const deleteLedgerTransfer = d => {
+  const id = clean(d.id);
+  if (!id) throw new Error('Transfer ID is required');
+  const idx = db.financeTransfers.findIndex(x => x.id === id);
+  if (idx < 0) throw new Error('Transfer not found: ' + id);
+  db.financeTransfers.splice(idx, 1);
+  return getFinanceData();
+};
+
+const createReconciliation = d => {
+  const bank = num(d.bankBalance);
+  if (clean(d.bankBalance) === '' || !isFinite(bank)) throw new Error('Bank balance (CRDB) is required');
+  const data = getFinanceData();
+  db.financeReconciliations.push({
+    id: newId('REC'), date: validDate(d.date), bankBalance: bank,
+    ledgerTotal: data.totals.portfolio, difference: bank - data.totals.portfolio,
+    notes: clean(d.notes)
+  });
+  return getFinanceData();
+};
+
+const updateFinanceLedger = d => {
+  const id = clean(d.id);
+  const led = db.financeLedgers.find(l => l.id === id);
+  if (!led) throw new Error('Ledger not found: ' + id);
+  if (id === POOL_LEDGER_ID) throw new Error('The Undistributed pool ledger cannot be edited.');
+  const pct = num(d.percentage);
+  if (pct < 0 || pct > 100) throw new Error('Percentage must be between 0 and 100');
+  if (d.name !== undefined && clean(d.name)) led.name = clean(d.name);
+  led.percentage = pct;
+  led.openingBalance = Math.max(0, num(d.openingBalance));
+  led.targetMonthly = Math.max(0, num(d.targetMonthly));
+  if (d.notes !== undefined) led.notes = clean(d.notes);
+  return getFinanceData();
+};
+
+const updateFinanceSettings = d => {
+  if (d.autoAllocate !== undefined) financeSettings.autoAllocate = d.autoAllocate ? 'YES' : 'NO';
+  if (d.emergencyTargetMonths !== undefined) {
+    financeSettings.emergencyTargetMonths = String(Math.min(6, Math.max(3, num(d.emergencyTargetMonths) || 3)));
+  }
+  return getFinanceData();
+};
 
 /* --------------------------------------------------------------------------
  * HTTP server

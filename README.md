@@ -119,8 +119,45 @@ can be changed later in **Settings ▸ API**.
 | `Complaints` / `Replacements` | Dispute handling and replacement requests |
 | `Attendance` | Staff / worker / househelp attendance |
 | `Reminders` | Recurring monthly reminders per customer (day of month, next due date, last sent) |
+| `Finance Ledgers` | The six virtual ledgers + the undistributed pool (percentage, opening balance, monthly target) |
+| `Finance Transactions` | Finance income / expense / allocation records (balances are always derived from these rows) |
+| `Finance Transfers` | Transfers between ledgers |
+| `Finance Reconciliations` | CRDB bank balance snapshots with the computed ledgers total and difference |
+| `Finance Settings` | Auto-allocation on/off and emergency-fund target months (3–6) |
 | `Dashboard` | Live KPI formulas |
 | `Archive` | Deleted orders are archived here — never permanently removed |
+
+## 4b. Finance & Virtual Funds module
+
+One CRDB bank account, six **independent virtual ledgers** (+ an undistributed
+pool). Balances are always computed from the transaction rows — never stored —
+so every income, expense, allocation or transfer updates them automatically.
+
+| Ledger | Share | Purpose |
+|---|---|---|
+| Operations | 15% | Office, marketing, internet, communication, office transport |
+| Working Capital | 30% | Worker payments, materials, chemicals, running costs |
+| Diana's Salary | 25% | Diana's salary — monthly target **TZS 700,000** |
+| Business Savings & Expansion | 15% | Machines, expansion, new projects |
+| Business Emergency Fund | 10% | Emergencies — target **3–6 months** of normal business costs (system shows when the target is reached) |
+| Tax & Obligations | 5% | Taxes, licences, permits, legal obligations |
+
+- **Income** lands in the *Undistributed pool*; **direct job costs and debts
+  are deducted first**, and the percentages apply to the **distributable
+  balance** — never to gross revenue. Auto-allocation splits the pool across
+  the six ledgers immediately (or press *Allocate Pool Now*).
+- Income entries support **Order ID autofill** (customer, service, totals and
+  linked payments fill in automatically) and **placement autofill** for
+  commission (6 mo = 150,000 / 1 yr = 250,000 / forever = 300,000–500,000)
+  and termination fees (500,000) — with read-only links to existing payments
+  to avoid entering income twice.
+- **Transfers** move money between ledgers (validated against the source
+  balance). **Bank & Reconciliation** records the actual CRDB balance and
+  shows the difference vs the ledgers total. **Monthly Reports** prints a
+  complete month (ledger movements + all transactions) in **one PDF**;
+  the transaction list also exports all filtered records in a single PDF.
+- The finance engine lives on its own sheets and only *reads* existing
+  orders/payments/placements — existing tables and workflows are untouched.
 
 ## 5. API contract
 
@@ -159,6 +196,11 @@ Response is always HTTP 200 with `{ "ok": true, "data": … }` or
   `yearly`, `pnl`, `outstanding`, `customers`, `services`, `laundry`,
   `househelps`, `placements`, `contracts`, `complaints`, `replacements`,
   `payments` — all respect `from`/`to` dates)
+- Finance & Virtual Funds: `getFinanceData`, `createFinanceTransaction`,
+  `updateFinanceTransaction`, `deleteFinanceTransaction`,
+  `allocateUndistributed`, `createLedgerTransfer`, `deleteLedgerTransfer`,
+  `createReconciliation`, `updateFinanceLedger`, `updateFinanceSettings`
+  (every mutation returns the fresh full `getFinanceData` payload)
 
 `webapp/dev/mock-server.js`, `webapp/backend/Code.gs` and the frontend are
 kept in lockstep — when you change one, change the other two.

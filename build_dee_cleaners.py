@@ -301,6 +301,39 @@ REMINDERS_HEADERS = [
 ]
 
 # --------------------------------------------------------------------------
+# Finance & Virtual Funds module sheets — separate from all other sheets.
+# --------------------------------------------------------------------------
+FINANCE_LEDGERS_HEADERS = ["Ledger ID", "Ledger Name", "Percentage",
+                           "Opening Balance", "Monthly Target", "Notes"]
+FINANCE_TRANSACTIONS_HEADERS = ["Transaction ID", "Date", "Type", "Ledger ID",
+                                "Category", "Description", "Amount", "Method",
+                                "Reference", "Order ID", "Payment ID",
+                                "Placement ID", "Notes"]
+FINANCE_TRANSFERS_HEADERS = ["Transfer ID", "Date", "From Ledger", "To Ledger",
+                             "Amount", "Notes"]
+FINANCE_RECONCILIATIONS_HEADERS = ["Reconciliation ID", "Date",
+                                   "Bank Balance (CRDB)", "Ledgers Total",
+                                   "Difference", "Notes"]
+FINANCE_SETTINGS_HEADERS = ["Key", "Value"]
+
+FINANCE_DEFAULT_LEDGERS = [
+    ("LED-01", "Operations", 15, 0, 0,
+     "Gharama za ofisi, marketing, internet, mawasiliano na usafiri wa ofisi."),
+    ("LED-02", "Working Capital", 30, 0, 0,
+     "Malipo ya wafanyakazi, vifaa, chemicals na gharama za kuendesha kazi."),
+    ("LED-03", "Diana's Salary", 25, 0, 700000,
+     "Mshahara wa Diana — target Tsh 700,000 kwa mwezi. Usilipe zaidi ya salio lililopo."),
+    ("LED-04", "Business Savings & Expansion", 15, 0, 0,
+     "Akiba ya kukuza biashara, kununua mashine, kupanua biashara na miradi mipya."),
+    ("LED-05", "Business Emergency Fund", 10, 0, 0,
+     "Fedha za dharura. Target: gharama za kawaida za biashara za miezi 3-6."),
+    ("LED-06", "Tax & Obligations", 5, 0, 0,
+     "Kodi, leseni, vibali na majukumu mengine ya kisheria."),
+    ("POOL", "Undistributed (To Be Allocated)", 0, 0, 0,
+     "Mapato yanasubiri kugawanywa kwenye ledgers 6 kulingana na asilimia."),
+]
+
+# --------------------------------------------------------------------------
 # Dashboard KPI rows: (label, formula)  — computed live from the data sheets
 # --------------------------------------------------------------------------
 DASHBOARD_KPIS = [
@@ -335,6 +368,11 @@ DATA_SHEETS = [
     ("Replacements", REPLACEMENTS_HEADERS, 500),
     ("Attendance", ATTENDANCE_HEADERS, 500),
     ("Reminders", REMINDERS_HEADERS, 500),
+    ("Finance Ledgers", FINANCE_LEDGERS_HEADERS, 50),
+    ("Finance Transactions", FINANCE_TRANSACTIONS_HEADERS, 2000),
+    ("Finance Transfers", FINANCE_TRANSFERS_HEADERS, 500),
+    ("Finance Reconciliations", FINANCE_RECONCILIATIONS_HEADERS, 500),
+    ("Finance Settings", FINANCE_SETTINGS_HEADERS, 20),
 ]
 
 
@@ -593,6 +631,25 @@ def build_dashboard(wb):
     return ws
 
 
+def seed_finance_sheets(wb):
+    """Seed the six virtual ledgers + pool and finance settings defaults."""
+    ws = wb["Finance Ledgers"]
+    for i, row in enumerate(FINANCE_DEFAULT_LEDGERS):
+        r = 4 + i
+        for c, v in enumerate(row, start=1):
+            cell = ws.cell(row=r, column=c, value=v)
+            cell.font = F_BODY
+            cell.border = BORDER
+            if c == 4:
+                cell.number_format = MONEY
+    ws2 = wb["Finance Settings"]
+    for i, (k, v) in enumerate([("autoAllocate", "YES"),
+                                ("emergencyTargetMonths", 3)]):
+        r = 4 + i
+        ws2.cell(row=r, column=1, value=k).font = F_BODY
+        ws2.cell(row=r, column=2, value=v).font = F_BODY
+
+
 def build_archive(wb):
     ws = wb.create_sheet("Archive")
     ws.sheet_properties.tabColor = "888888"
@@ -626,6 +683,7 @@ def main():
                                          "Complaints", "Replacements",
                                          "Attendance")
                          else MIDBLUE)
+    seed_finance_sheets(wb)
     build_archive(wb)
     wb.save(OUT)
     print("Created", OUT)

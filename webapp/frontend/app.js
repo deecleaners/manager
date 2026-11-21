@@ -299,6 +299,9 @@ const NAV = [
     { route: 'replacements', label: 'Replacements', icon: 'M12 5V1L7 6l5 5V7a5 5 0 01-5 5v2a7 7 0 007-7zm-4 9v4l5-5-5-5v4a5 5 0 005 5h-5z' },
     { route: 'hhpayments', label: 'Salary Payments', icon: 'M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z' }
   ]},
+  { group: 'Finance', items: [
+    { route: 'finance', label: 'Finance & Funds', icon: 'M12 2v20M17 6H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6' }
+  ]},
   { group: 'Documents', items: [
     { route: 'invoices', label: 'Invoices', icon: 'M6 2h9l5 5v13a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2zm8 1v5h5M8 13h8M8 17h5' },
     { route: 'receipts', label: 'Receipts', icon: 'M4 4h16v2H4V4zm0 4h16v12a2 2 0 01-2 2H6a2 2 0 01-2-2V8zm3 4h6v2H7v-2zm0 4h6v2H7v-2zm9-4h1v2h-1v-2zm0 4h1v2h-1v-2z' }
@@ -318,7 +321,8 @@ const ROUTE_TITLES = {
   complaints: 'Complaints & Disputes', replacements: 'Replacements',
   hhpayments: 'Househelp Salary Payments', reports: 'Reports',
   invoices: 'Invoices', receipts: 'Receipts', services: 'Services & Pricing',
-  settings: 'Settings'
+  settings: 'Settings',
+  finance: 'Finance & Virtual Funds'
 };
 
 const navIcon = d => `<svg class="nav-ico" viewBox="0 0 24 24" fill="currentColor"><path d="${d}"/></svg>`;
@@ -3510,6 +3514,924 @@ VIEWS.settings = async () => {
       }
     });
   } catch (err) { main.innerHTML = errorHTML(err.message); }
+};
+
+/* ==========================================================================
+ * 7b. Finance & Virtual Funds module
+ * --------------------------------------------------------------------------
+ * One CRDB account, six independent virtual ledgers + an undistributed pool.
+ * Balances are computed by the backend from rows (getFinanceData) — every
+ * income, expense, allocation or transfer updates them automatically.
+ * Percentages apply to the DISTRIBUTABLE balance (income after direct job
+ * costs and debts) — never to gross revenue.
+ *
+ * Existing modules (orders, payments, expenses, househelps…) are untouched;
+ * this module only READS orders/payments/placements for linking and autofill.
+ * ========================================================================== */
+
+const FIN_TABS = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'transactions', label: 'Income & Expenses' },
+  { id: 'transfers', label: 'Transfers' },
+  { id: 'ledgers', label: 'Ledgers & Setup' },
+  { id: 'bank', label: 'Bank & Reconciliation' },
+  { id: 'reports', label: 'Monthly Reports' }
+];
+
+const FIN_POOL = 'POOL';
+const FIN_DIANA = 'LED-03';
+const FIN_EMERGENCY = 'LED-05';
+const FIN_EXP_CATS = ['Office & Marketing', 'Communications & Internet', 'Transport',
+  'Chemicals & Supplies', 'Equipment', 'Staff Payments', "Diana's Salary",
+  'Emergency Use', 'Tax Payment', 'Debt Payment', 'Other'];
+
+const finLedgerName = (data, id) => {
+  const l = (data.ledgers || []).find(x => x.id === id);
+  return l ? l.name : (id || '—');
+};
+const finTxBadge = t =>
+  t.type === 'Income' ? '<span class="badge ok">Income</span>'
+  : t.type === 'Expense' ? '<span class="badge warn">Expense</span>'
+  : '<span class="badge violet">Allocation</span>';
+const finTxSigned = t =>
+  `<span class="${t.type === 'Expense' ? 'fin-neg' : 'fin-pos'}">${t.type === 'Expense' ? '−' : '+'}${fmtMoney(t.amount)}</span>`;
+const finSum = (arr, f) => arr.filter(f).reduce((a, t) => a + t.amount, 0);
+
+VIEWS.finance = async () => {
+  const main = $('#main-content');
+  main.innerHTML = loadingHTML();
+  let data;
+  try {
+    data = await api('getFinanceData');
+    await getSettings(); // warm the settings/lists cache (payment methods etc.)
+  } catch (err) { main.innerHTML = errorHTML(err.message); return; }
+  const ctx = {
+    data,
+    orders: await api('listOrders').catch(() => []),
+    payments: await api('listPayments').catch(() => []),
+    placements: await api('listPlacements').catch(() => []),
+    pendingLedgerFilter: ''
+  };
+
+  const params = currentRouteParams();
+  let tab = FIN_TABS.some(t => t.id === params.tab) ? params.tab : 'dashboard';
+
+  main.innerHTML = `
+    <div class="card no-print" style="margin-bottom:14px">
+      <div class="pill-row" id="fin-pills">
+        ${FIN_TABS.map(t => `<button class="pill" data-t="${t.id}">${esc(t.label)}</button>`).join('')}
+      </div>
+    </div>
+    <div id="fin-body"></div>`;
+
+  const render = () => {
+    $$('#fin-pills .pill').forEach(p => p.classList.toggle('on', p.dataset.t === tab));
+    $('#page-title').textContent = ROUTE_TITLES.finance;
+    $('#fin-body').innerHTML = FIN_TAB_VIEWS[tab].render(ctx);
+    FIN_TAB_VIEWS[tab].bind(ctx);
+  };
+  ctx.reload = async newData => {
+    if (newData) ctx.data = newData;
+    else ctx.data = await api('getFinanceData');
+    render();
+  };
+  ctx.goTab = t => {
+    tab = FIN_TABS.some(x => x.id === t) ? t : 'dashboard';
+    history.replaceState(null, '', '#/finance?tab=' + tab);
+    render();
+  };
+  $$('#fin-pills .pill').forEach(p => p.addEventListener('click', () => ctx.goTab(p.dataset.t)));
+  render();
+};
+
+/* ---------------------------------------------------------- dashboard tab */
+
+function finRenderDashboard(ctx) {
+  const d = ctx.data;
+  const main6 = d.ledgers.filter(l => !l.isPool);
+  const pool = d.pool;
+  const diff = d.totals.difference;
+  const em = d.emergency;
+  const diana = d.diana;
+  const emergencyRows = d.transactions
+    .filter(t => t.ledgerId === FIN_EMERGENCY && t.type === 'Expense').slice(-5).reverse();
+  return `
+  <div class="card" style="margin-bottom:14px">
+    <div class="fin-actions">
+      <button class="btn btn-primary" id="fin-new-income">＋ Record Income</button>
+      <button class="btn btn-outline" id="fin-new-expense">－ Record Expense</button>
+      <button class="btn btn-outline" id="fin-transfer">⇄ Transfer</button>
+      ${pool && pool.balance > 0 ? `<button class="btn" id="fin-allocate" style="background:var(--ok);color:#fff">⚡ Allocate Pool Now (${fmtMoneyTZS(pool.balance)})</button>` : ''}
+    </div>
+  </div>
+  <div class="kpi-grid">
+    ${kpiCard('Total Portfolio', fmtMoneyTZS(d.totals.portfolio), 'Jumla ya fedha zote — ledgers 6 + pool', '')}
+    ${kpiCard('Undistributed Pool', fmtMoneyTZS(pool ? pool.balance : 0), pool && pool.balance > 0 ? 'Inasubiri kugawanywa kwa asilimia' : 'Hakuna kilichosubiri', pool && pool.balance > 0 ? 'accent' : '')}
+    ${kpiCard('CRDB Bank Balance', d.totals.bankBalance === null ? '—' : fmtMoneyTZS(d.totals.bankBalance), d.totals.lastReconDate ? 'Iliyorekodiwa ' + fmtDate(d.totals.lastReconDate) : 'Bado haijarekodiwa', '')}
+    ${kpiCard('Bank vs Ledgers', diff === null ? '—' : (diff >= 0 ? '+' : '−') + ' ' + fmtMoneyTZS(Math.abs(diff)), diff === null ? 'Rekodi salio la CRDB ili kupatanisha' : (diff >= 0 ? 'Benki ina zaidi — kuna fedha ambazo hazijaingizwa' : 'Ledgers zina zaidi — kuna entries za benki zinazosubiri'), diff === null ? '' : (diff >= 0 ? 'ok' : 'danger'))}
+  </div>
+  <div class="ledger-grid" style="margin-top:14px">
+    ${main6.map(l => `
+    <button class="ledger-card" data-led="${esc(l.name)}">
+      <div class="ledger-name">${esc(l.name)}</div>
+      <div class="ledger-pct">${l.percentage}% · opening ${fmtMoney(l.openingBalance)}</div>
+      <div class="ledger-bal ${l.balance < 0 ? 'neg' : ''}">${fmtMoneyTZS(l.balance)}</div>
+    </button>`).join('')}
+  </div>
+  <div class="grid-2" style="margin-top:14px">
+    <div class="card">
+      <h4>🚨 Emergency Fund ${em && em.reached ? '<span class="badge ok">IMEFIKIA TARGET ✓</span>' : ''}</h4>
+      ${em ? `
+      <div style="font-size:20px;font-weight:800;color:var(--navy)">${fmtMoneyTZS(em.balance)}</div>
+      <div style="font-size:12px;color:var(--text-soft);margin:4px 0">Target: ${fmtMoneyTZS(em.target)} (${em.targetMonths} months × avg ${fmtMoneyTZS(em.avgMonthlyExpense)}/month of business costs)</div>
+      <div class="progress"><div class="progress-fill" style="width:${em.progressPct}%"></div></div>
+      <div style="font-size:11.5px;color:var(--text-faint);margin-top:4px">${em.reached ? 'Imefikia kiwango chake ✓' : em.target > 0 ? em.progressPct + '% ya target' : 'Hakuna data ya matumizi bado'}</div>
+      <div style="margin-top:8px"><b style="font-size:12px">Matumizi ya emergency (recent):</b></div>
+      ${emergencyRows.length ? `<div class="table-wrap" style="margin-top:6px"><table class="data" style="min-width:0"><thead><tr>
+        <th>Date</th><th>Description</th><th class="num">Amount</th></tr></thead><tbody>
+        ${emergencyRows.map(t => `<tr><td class="nowrap">${fmtDate(t.date)}</td><td>${esc(t.description)}</td><td class="num">${fmtMoney(t.amount)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p style="font-size:12px;color:var(--text-faint)">Hakuna matumizi ya emergency bado.</p>'}
+      ` : '<p>Emergency ledger not found.</p>'}
+    </div>
+    <div class="card">
+      <h4>💼 Diana's Salary</h4>
+      ${diana ? `
+      <div style="font-size:20px;font-weight:800;color:var(--navy)">${fmtMoneyTZS(diana.balance)}</div>
+      <div style="font-size:12px;color:var(--text-soft);margin:4px 0">Monthly target: ${fmtMoneyTZS(diana.target)}</div>
+      ${diana.remaining >= 0
+        ? `<span class="badge ok">Kinachopatikana mwezi huu: ${fmtMoneyTZS(diana.remaining)}</span>`
+        : `<span class="badge danger">Chini ya target kwa ${fmtMoneyTZS(-diana.remaining)} — usijilipe zaidi ya fedha zilizokusanywa</span>`}
+      <p class="fin-hint" style="margin-top:8px">Malipo ya mshahara yanatoka kwenye <b>Diana's Salary</b> ledger — rekodi kwenye <b>Income & Expenses → Record Expense</b>.</p>
+      ` : '<p>Salary ledger not found.</p>'}
+    </div>
+  </div>
+  <div class="grid-2" style="margin-top:14px">
+    <div class="chart-box"><h4>Finance income vs expenses — last 12 months</h4>
+      ${svgBarsGrouped(d.charts.monthlySeries.map(x => ({ value: x.income })),
+        d.charts.monthlySeries.map(x => ({ value: x.expense })),
+        d.charts.monthlySeries.map(x => x.date))}</div>
+    <div class="chart-box"><h4>Fund allocation (distributable balance split)</h4>
+      ${svgDonut(d.charts.allocation, { centerLabel: '% split' })}</div>
+  </div>`;
+}
+
+function finBindDashboard(ctx) {
+  $('#fin-new-income').addEventListener('click', () => finIncomeModal(ctx, null));
+  $('#fin-new-expense').addEventListener('click', () => finExpenseModal(ctx, null));
+  $('#fin-transfer').addEventListener('click', () => { ctx.goTab('transfers'); });
+  const allocBtn = $('#fin-allocate');
+  if (allocBtn) allocBtn.addEventListener('click', async () => {
+    try {
+      const nd = await api('allocateUndistributed', { date: todayISO() });
+      toastOK('Pool imegawanywa kwenye ledgers 6 ✓');
+      ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
+  });
+  $$('.ledger-card').forEach(c => c.addEventListener('click', () => {
+    ctx.pendingLedgerFilter = c.dataset.led;
+    ctx.goTab('transactions');
+  }));
+}
+
+/* ------------------------------------------------------- transactions tab */
+
+function finRenderTransactions(ctx) {
+  return `
+  <div class="card">
+    ${toolbarHTML({
+      searchPlaceholder: 'Search description, ID, order, reference…',
+      filters: [
+        { id: 'type', label: 'Type', options: ['Income', 'Expense', 'Allocation'] },
+        { id: 'ledger', label: 'Ledger', options: ctx.data.ledgers.map(l => l.name) }
+      ],
+      dates: true,
+      extra: `<button class="btn btn-outline" id="fin-tx-print">🖨 Print PDF (zote kwenye PDF moja)</button>
+        <button class="btn btn-primary" id="fin-tx-income">＋ Income</button>
+        <button class="btn btn-primary" id="fin-tx-expense">－ Expense</button>`
+    })}
+    <div class="table-wrap" id="fin-tx-table"></div>
+  </div>`;
+}
+
+function finBindTransactions(ctx) {
+  const box = $('#fin-tx-table');
+  let page = 1; const PAGE = 20;
+  const renderTable = rows => {
+    const slice = rows.slice((page - 1) * PAGE, page * PAGE);
+    if (!rows.length) {
+      box.innerHTML = emptyHTML('💰', 'No transactions found',
+        'Rekodi mapato na matumizi — salio la kila ledger litabadilika automatically.');
+      return;
+    }
+    box.innerHTML = `
+    <table class="data"><thead><tr>
+      <th>Date</th><th>ID</th><th>Type</th><th>Ledger</th><th>Description</th>
+      <th>Method</th><th class="num">Amount</th><th></th>
+    </tr></thead><tbody>
+    ${slice.map(t => `<tr>
+      <td class="nowrap">${fmtDate(t.date)}</td>
+      <td class="nowrap row-sub">${esc(t.id)}</td>
+      <td>${finTxBadge(t)}</td>
+      <td class="nowrap">${esc(finLedgerName(ctx.data, t.ledgerId))}</td>
+      <td>${esc(t.description)}
+        ${t.orderId ? `<br><span class="row-sub">Order ${esc(t.orderId)}</span>` : ''}
+        ${t.paymentId ? `<br><span class="row-sub">Payment ${esc(t.paymentId)}</span>` : ''}
+        ${t.placementId ? `<br><span class="row-sub">Placement ${esc(t.placementId)}</span>` : ''}
+        ${t.reference ? `<br><span class="row-sub">Ref: ${esc(t.reference)}</span>` : ''}</td>
+      <td>${esc(t.method || '—')}</td>
+      <td class="num">${finTxSigned(t)}</td>
+      <td><div class="table-actions">
+        ${t.type !== 'Allocation' ? `<button class="icon-btn" title="Edit" data-edit="${esc(t.id)}">✏️</button>` : ''}
+        <button class="icon-btn" title="Delete" data-del="${esc(t.id)}">🗑️</button>
+      </div></td>
+    </tr>`).join('')}
+    </tbody></table>` + paginationHTML(page, Math.ceil(rows.length / PAGE));
+    bindPagination(box, rows.length, PAGE, p => { page = p; renderTable(rows); });
+    $$('[data-edit]', box).forEach(b => b.addEventListener('click', () => {
+      const t = ctx.data.transactions.find(x => x.id === b.dataset.edit);
+      if (t) finTxEditModal(ctx, t);
+    }));
+    $$('[data-del]', box).forEach(b => b.addEventListener('click', async () => {
+      const t = ctx.data.transactions.find(x => x.id === b.dataset.del);
+      if (!t) return;
+      const warn = t.type === 'Allocation' ? ' (this undoes part of an allocation)' : '';
+      if (await confirmDialog('Delete transaction?', `Transaction ${t.id} will be removed${warn}. Ledger balances will update automatically.`, { danger: true })) {
+        try {
+          const nd = await api('deleteFinanceTransaction', { id: t.id });
+          toastOK('Transaction deleted'); ctx.reload(nd);
+        } catch (err) { toastErr(err.message); }
+      }
+    }));
+  };
+  const apply = () => {
+    const q = val('tb-search').toLowerCase();
+    const ft = val('tb-filter-type');
+    const fl = val('tb-filter-ledger');
+    const from = val('tb-from'), to = val('tb-to');
+    const rows = ctx.data.transactions.filter(t => {
+      if (q && !(t.description + ' ' + t.id + ' ' + t.orderId + ' ' + t.paymentId + ' ' + t.reference + ' ' + t.category).toLowerCase().includes(q)) return false;
+      if (ft && t.type !== ft) return false;
+      if (fl && finLedgerName(ctx.data, t.ledgerId) !== fl) return false;
+      if (from && t.date < from) return false;
+      if (to && t.date > to) return false;
+      return true;
+    }).sort((a, b) => b.date.localeCompare(a.date));
+    page = 1; renderTable(rows);
+    window.__finFiltered = rows;
+  };
+  if (ctx.pendingLedgerFilter) {
+    const el = $('#tb-filter-ledger');
+    if (el) el.value = ctx.pendingLedgerFilter;
+    ctx.pendingLedgerFilter = '';
+  }
+  apply();
+  $('#tb-search').addEventListener('input', debounce(apply, 250));
+  ['tb-filter-type', 'tb-filter-ledger', 'tb-from', 'tb-to'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', apply);
+  });
+  $('#fin-tx-income').addEventListener('click', () => finIncomeModal(ctx, null));
+  $('#fin-tx-expense').addEventListener('click', () => finExpenseModal(ctx, null));
+  $('#fin-tx-print').addEventListener('click', () => {
+    const rows = window.__finFiltered || [];
+    if (!rows.length) { toastErr('No transactions to print'); return; }
+    finPrintTransactions(ctx.data, rows);
+  });
+}
+
+/* ------------------------------------------------- income & expense modals */
+
+function finIncomeModal(ctx, source) {
+  const methods = listNames('paymentMethods');
+  const linked = new Set(ctx.data.transactions.map(t => t.paymentId).filter(Boolean));
+  const m = openModal('Record Income', `
+    <div class="form-grid">
+      <div class="field"><label>Date</label>${inputHTML('fin-date', todayISO(), 'date')}</div>
+      <div class="field"><label>Income source</label>
+        <select id="fin-src">
+          <option value="order" ${!source || source === 'order' ? 'selected' : ''}>Business Income (Order payment)</option>
+          <option value="commission" ${source === 'commission' ? 'selected' : ''}>Commission (Househelp placement)</option>
+          <option value="termination" ${source === 'termination' ? 'selected' : ''}>Termination Fee (500,000)</option>
+          <option value="other" ${source === 'other' ? 'selected' : ''}>Other Income</option>
+        </select></div>
+      <div class="field" id="fin-order-f"><label>Order ID</label>
+        <input id="fin-order" list="fin-order-list" placeholder="e.g. DC-0001 — taarifa zote zitajaza automatic" autocomplete="off">
+        <datalist id="fin-order-list">${ctx.orders.map(o => `<option value="${esc(o.id)}">`).join('')}</datalist>
+        <div id="fin-order-info" class="fin-hint"></div></div>
+      <div class="field" id="fin-pl-f" hidden><label>Placement</label>
+        <select id="fin-pl"><option value="">Select placement…</option>
+        ${ctx.placements.map(p => `<option value="${esc(p.id)}">${esc(p.id)} — ${esc(p.househelpName || '')} → ${esc(p.employerName || '')} (${esc(p.placementTerm || '')})</option>`).join('')}
+        </select>
+        <div id="fin-pl-info" class="fin-hint"></div></div>
+      <div class="field"><label>Description</label>${inputHTML('fin-desc', '', 'text', 'e.g. Payment for DC-0004')}</div>
+      <div class="field"><label>Amount (TZS) <span class="req">*</span></label>${inputHTML('fin-amt', '', 'number', '0')}</div>
+      <div class="field"><label>Direct job costs — hutolewa kabla ya allocation</label>${inputHTML('fin-costs', '', 'number', '0')}</div>
+      <div class="field"><label>Debts — hutolewa kabla ya allocation</label>${inputHTML('fin-debts', '', 'number', '0')}</div>
+      <div class="field"><label>Payment method</label>${selectHTML('fin-method', methods, 'Cash')}</div>
+      <div class="field"><label>Reference</label>${inputHTML('fin-ref', '', 'text', 'e.g. M-Pesa code')}</div>
+      <div class="field" id="fin-pay-f"><label>Link to existing payment (kuepuka kuingiza mara mbili)</label>
+        <select id="fin-pay"><option value="">No link</option></select></div>
+      <div class="field full"><label>Notes</label>${textareaHTML('fin-notes', '', '')}</div>
+      <div class="field full fin-hint">Mapato yanaingia kwenye <b>Undistributed pool</b>. Asilimia za ledgers 6 zinatumika kwenye <b>distributable balance</b> (baada ya kutoa direct costs na madeni) — sio gross revenue. ${ctx.data.settings.autoAllocate ? 'Allocation inafanyika <b>automatically</b>.' : 'Bonyeza <b>Allocate Pool Now</b> kugawa.'}</div>
+    </div>
+    <div class="modal-foot" style="padding:14px 0 0">
+      <button class="btn btn-ghost" id="fin-cancel">Cancel</button>
+      <button class="btn btn-primary" id="fin-save">Save Income</button>
+    </div>`, { size: 'lg' });
+
+  const srcEl = $('#fin-src');
+  const upd = () => {
+    const s = srcEl.value;
+    $('#fin-order-f').hidden = s !== 'order';
+    $('#fin-pl-f').hidden = !(s === 'commission' || s === 'termination');
+    $('#fin-pay-f').hidden = s !== 'order';
+    if (s === 'termination') $('#fin-pl-info').innerHTML = '<span class="fin-hint">Fee: TZS 500,000 — baada ya malipo Dee Cleaners hana responsibility tena kwa househelp.</span>';
+    else if (s === 'commission') $('#fin-pl-info').innerHTML = '';
+  };
+  srcEl.addEventListener('change', upd); upd();
+
+  $('#fin-order').addEventListener('input', () => {
+    const id = val('fin-order');
+    const o = ctx.orders.find(x => x.id === id);
+    const info = $('#fin-order-info');
+    if (!o) { info.innerHTML = ''; $('#fin-pay').innerHTML = '<option value="">No link</option>'; return; }
+    $('#fin-amt').value = o.balance > 0 ? o.balance : o.total;
+    if (!val('fin-desc')) $('#fin-desc').value = 'Payment for ' + o.id + ' — ' + o.customerName;
+    let html = `Customer: <b>${esc(o.customerName)}</b> · ${esc(o.phone || '')} · Service: ${esc(o.service)}<br>
+      Order Total ${fmtMoney(o.total)} · Paid ${fmtMoney(o.amountPaid)} · Balance ${fmtMoney(o.balance)}`;
+    const all = ctx.payments.filter(p => p.orderId === id);
+    const avail = all.filter(p => !linked.has(p.id));
+    $('#fin-pay').innerHTML = '<option value="">No link</option>' +
+      avail.map(p => `<option value="${esc(p.id)}">${esc(p.id)} — ${fmtMoney(p.amount)} (${fmtDate(p.date)})</option>`).join('');
+    if (all.length && !avail.length) {
+      html += `<br><span style="color:var(--danger)">⚠ Malipo yote ya order hii tayari yameingizwa kwenye Finance.</span>`;
+    }
+    info.innerHTML = html;
+  });
+
+  $('#fin-pl').addEventListener('change', () => {
+    const p = ctx.placements.find(x => x.id === val('fin-pl'));
+    if (!p) return;
+    const src = srcEl.value;
+    let fee = 0;
+    if (src === 'commission') {
+      fee = p.placementTerm === '6 Months' ? 150000
+        : p.placementTerm === '1 Year' ? 250000
+        : Math.min(500000, Math.max(300000, Number(p.agencyFee) || 0));
+      $('#fin-desc').value = 'Commission — ' + (p.househelpName || '') + ' placed with ' + (p.employerName || '') + ' (' + (p.placementTerm || '') + ')';
+    } else {
+      fee = 500000;
+      $('#fin-desc').value = 'Contract termination fee — ' + (p.househelpName || '') + ' (' + (p.employerName || '') + ')';
+    }
+    $('#fin-amt').value = fee;
+    $('#fin-pl-info').innerHTML = `<b>${esc(p.househelpName || '')}</b> → ${esc(p.employerName || '')} · Term: ${esc(p.placementTerm || '—')} · Fee: ${fmtMoney(fee)}`;
+  });
+
+  $('#fin-cancel').addEventListener('click', m.close);
+  $('#fin-save').addEventListener('click', async () => {
+    const src = srcEl.value;
+    const amount = valNum('fin-amt');
+    if (amount <= 0) { setInvalid('fin-amt', true); toastErr('Amount must be greater than zero'); return; }
+    const payload = {
+      type: 'Income', date: val('fin-date') || todayISO(), amount,
+      category: src === 'commission' ? 'Commission Income'
+        : src === 'termination' ? 'Termination Fee'
+        : src === 'order' ? 'Business Income' : 'Other Income',
+      description: val('fin-desc'), directCosts: valNum('fin-costs'), debts: valNum('fin-debts'),
+      method: val('fin-method'), reference: val('fin-ref'), notes: val('fin-notes'),
+      orderId: src === 'order' ? val('fin-order') : '',
+      paymentId: src === 'order' ? val('fin-pay') : '',
+      placementId: (src === 'commission' || src === 'termination') ? val('fin-pl') : ''
+    };
+    if (src === 'order' && !payload.orderId) {
+      setInvalid('fin-order', true);
+      toastErr('Order ID is required — ingiza Order ID na taarifa zote zinazohusiana zitajaza automatic');
+      return;
+    }
+    if ((src === 'commission' || src === 'termination') && !payload.placementId) {
+      setInvalid('fin-pl', true); toastErr('Chagua placement'); return;
+    }
+    const btn = $('#fin-save');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      const nd = await api('createFinanceTransaction', payload);
+      toastOK('Income recorded ✓'); m.close(); ctx.reload(nd);
+    } catch (err) { toastErr(err.message); btn.disabled = false; btn.textContent = 'Save Income'; }
+  });
+}
+
+function finExpenseModal(ctx, tx) {
+  const d = ctx.data;
+  const methods = listNames('paymentMethods');
+  const ledgers = d.ledgers.filter(l => !l.isPool);
+  const m = openModal('Record Expense', `
+    <div class="form-grid">
+      <div class="field"><label>Date</label>${inputHTML('fin-x-date', todayISO(), 'date')}</div>
+      <div class="field"><label>Ledger <span class="req">*</span></label>
+        <select id="fin-x-ledger">${ledgers.map(l => `<option value="${esc(l.id)}">${esc(l.name)} — salio ${fmtMoney(l.balance)}</option>`).join('')}</select></div>
+      <div class="field"><label>Category</label>${selectHTML('fin-x-cat', FIN_EXP_CATS, 'Other')}</div>
+      <div class="field"><label>Amount (TZS) <span class="req">*</span></label>${inputHTML('fin-x-amt', '', 'number', '0')}</div>
+      <div class="field full"><label>Description <span class="req">*</span></label>${inputHTML('fin-x-desc', '', 'text', 'What was the money used for?')}</div>
+      <div class="field"><label>Payment method</label>${selectHTML('fin-x-method', methods, 'Cash')}</div>
+      <div class="field"><label>Reference</label>${inputHTML('fin-x-ref', '', 'text', '')}</div>
+      <div class="field full"><label>Notes</label>${textareaHTML('fin-x-notes', '', '')}</div>
+      <div class="field full fin-hint" id="fin-x-hint"></div>
+    </div>
+    <div class="modal-foot" style="padding:14px 0 0">
+      <button class="btn btn-ghost" id="fin-x-cancel">Cancel</button>
+      <button class="btn btn-primary" id="fin-x-save">Save Expense</button>
+    </div>`);
+  const updHint = () => {
+    const id = val('fin-x-ledger');
+    const l = d.ledgers.find(x => x.id === id);
+    const hint = $('#fin-x-hint');
+    if (!l) { hint.innerHTML = ''; return; }
+    if (id === FIN_DIANA) {
+      const tgt = l.targetMonthly || 700000;
+      hint.innerHTML = `<b>Diana's Salary ledger</b> — salio lililopo: ${fmtMoneyTZS(l.balance)} (target ya mwezi ${fmtMoneyTZS(tgt)}). ` +
+        (l.balance < tgt ? `<span style="color:var(--danger)">Salio liko chini ya target — usijilipe zaidi ya fedha zilizokusanywa.</span>` : '');
+    } else if (id === FIN_EMERGENCY) {
+      hint.innerHTML = '<b>Emergency Fund</b> — matumizi yake yanaonekana tofauti kwenye dashboard.';
+    } else {
+      hint.innerHTML = `Salio la <b>${esc(l.name)}</b>: ${fmtMoneyTZS(l.balance)}.`;
+    }
+  };
+  $('#fin-x-ledger').addEventListener('change', updHint); updHint();
+  $('#fin-x-cancel').addEventListener('click', m.close);
+  $('#fin-x-save').addEventListener('click', async () => {
+    const desc = val('fin-x-desc');
+    if (!desc) { setInvalid('fin-x-desc', true); toastErr('Description is required'); return; }
+    const amount = valNum('fin-x-amt');
+    if (amount <= 0) { setInvalid('fin-x-amt', true); toastErr('Amount must be greater than zero'); return; }
+    const ledgerId = val('fin-x-ledger');
+    const l = d.ledgers.find(x => x.id === ledgerId);
+    if (!l) { toastErr('Chagua ledger'); return; }
+    if (amount > l.balance && l.id === FIN_DIANA) {
+      const ok = await confirmDialog('Kulipa zaidi ya salio?',
+        `${l.name} ina ${fmtMoneyTZS(l.balance)} lakini unaingiza ${fmtMoneyTZS(amount)}. Unaendelea?`, { danger: true, confirmText: 'Endelea' });
+      if (!ok) return;
+    }
+    try {
+      const nd = await api('createFinanceTransaction', {
+        type: 'Expense', date: val('fin-x-date') || todayISO(), ledgerId,
+        category: val('fin-x-cat') || 'Other', description: desc, amount,
+        method: val('fin-x-method'), reference: val('fin-x-ref'), notes: val('fin-x-notes')
+      });
+      toastOK('Expense recorded ✓'); m.close(); ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
+  });
+}
+
+function finTxEditModal(ctx, t) {
+  const methods = listNames('paymentMethods');
+  const m = openModal('Edit Transaction ' + t.id, `
+    <div class="form-grid">
+      <div class="field"><label>Date</label>${inputHTML('fin-e-date', t.date, 'date')}</div>
+      <div class="field"><label>Amount (TZS) <span class="req">*</span></label>${inputHTML('fin-e-amt', t.amount, 'number', '0')}</div>
+      <div class="field"><label>Category</label>${inputHTML('fin-e-cat', t.category, 'text', '')}</div>
+      <div class="field"><label>Method</label>${selectHTML('fin-e-method', methods, t.method)}</div>
+      <div class="field full"><label>Description</label>${inputHTML('fin-e-desc', t.description, 'text', '')}</div>
+      <div class="field"><label>Order ID</label>${inputHTML('fin-e-order', t.orderId, 'text', '')}</div>
+      <div class="field"><label>Payment ID</label>${inputHTML('fin-e-pay', t.paymentId, 'text', '')}</div>
+      <div class="field"><label>Reference</label>${inputHTML('fin-e-ref', t.reference, 'text', '')}</div>
+      <div class="field full"><label>Notes</label>${textareaHTML('fin-e-notes', t.notes, '')}</div>
+    </div>
+    <div class="modal-foot" style="padding:14px 0 0">
+      <button class="btn btn-ghost" id="fin-e-cancel">Cancel</button>
+      <button class="btn btn-primary" id="fin-e-save">Save</button>
+    </div>`);
+  $('#fin-e-cancel').addEventListener('click', m.close);
+  $('#fin-e-save').addEventListener('click', async () => {
+    const amount = valNum('fin-e-amt');
+    if (amount <= 0) { setInvalid('fin-e-amt', true); toastErr('Amount must be greater than zero'); return; }
+    try {
+      const nd = await api('updateFinanceTransaction', {
+        id: t.id, date: val('fin-e-date') || todayISO(), amount,
+        category: val('fin-e-cat'), method: val('fin-e-method'),
+        description: val('fin-e-desc'), orderId: val('fin-e-order'),
+        paymentId: val('fin-e-pay'), reference: val('fin-e-ref'), notes: val('fin-e-notes')
+      });
+      toastOK('Transaction updated ✓'); m.close(); ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
+  });
+}
+
+/* ------------------------------------------------------------ transfers tab */
+
+function finRenderTransfers(ctx) {
+  const d = ctx.data;
+  const ledgers = d.ledgers;
+  const rows = [...d.transfers].sort((a, b) => b.date.localeCompare(a.date));
+  return `
+  <div class="card">
+    <h4>⇄ Transfer between ledgers</h4>
+    <div class="form-grid">
+      <div class="field"><label>From ledger</label>
+        <select id="fin-t-from">${ledgers.map(l => `<option value="${esc(l.id)}">${esc(l.name)} — ${fmtMoney(l.balance)}</option>`).join('')}</select></div>
+      <div class="field"><label>To ledger</label>
+        <select id="fin-t-to">${ledgers.map(l => `<option value="${esc(l.id)}">${esc(l.name)} — ${fmtMoney(l.balance)}</option>`).join('')}</select></div>
+      <div class="field"><label>Amount (TZS) <span class="req">*</span></label>${inputHTML('fin-t-amt', '', 'number', '0')}</div>
+      <div class="field"><label>Date</label>${inputHTML('fin-t-date', todayISO(), 'date')}</div>
+      <div class="field full"><label>Notes</label>${inputHTML('fin-t-notes', '', 'text', 'e.g. Top-up emergency fund')}</div>
+    </div>
+    <button class="btn btn-primary" id="fin-t-save">Transfer</button>
+    <div class="table-wrap" style="margin-top:14px">
+      ${rows.length ? `<table class="data"><thead><tr>
+        <th>Transfer</th><th>Date</th><th>From</th><th>To</th><th class="num">Amount</th><th>Notes</th><th></th>
+      </tr></thead><tbody>
+      ${rows.map(t => `<tr>
+        <td class="row-sub nowrap">${esc(t.id)}</td>
+        <td class="nowrap">${fmtDate(t.date)}</td>
+        <td>${esc(finLedgerName(d, t.fromLedgerId))}</td>
+        <td>${esc(finLedgerName(d, t.toLedgerId))}</td>
+        <td class="num">${fmtMoney(t.amount)}</td>
+        <td>${esc(t.notes || '—')}</td>
+        <td><div class="table-actions"><button class="icon-btn" title="Delete" data-del="${esc(t.id)}">🗑️</button></div></td>
+      </tr>`).join('')}
+      </tbody></table>` : emptyHTML('⇄', 'No transfers yet', 'Hamisha fedha kati ya ledgers — salio zote zitabadilika automatically.')}
+    </div>
+  </div>`;
+}
+
+function finBindTransfers(ctx) {
+  $('#fin-t-save').addEventListener('click', async () => {
+    const from = val('fin-t-from'), to = val('fin-t-to');
+    const amount = valNum('fin-t-amt');
+    if (!from || !to) { toastErr('Chagua From na To ledgers'); return; }
+    if (amount <= 0) { setInvalid('fin-t-amt', true); toastErr('Amount must be greater than zero'); return; }
+    if (from === to) { toastErr('From na To lazima ziwe tofauti'); return; }
+    try {
+      const nd = await api('createLedgerTransfer', {
+        fromLedgerId: from, toLedgerId: to, amount,
+        date: val('fin-t-date') || todayISO(), notes: val('fin-t-notes')
+      });
+      toastOK('Transfer recorded ✓'); ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
+  });
+  $$('[data-del]', $('#fin-body')).forEach(b => b.addEventListener('click', async () => {
+    if (await confirmDialog('Delete transfer?', `Transfer ${b.dataset.del} will be removed and balances reverted.`, { danger: true })) {
+      try {
+        const nd = await api('deleteLedgerTransfer', { id: b.dataset.del });
+        toastOK('Transfer deleted'); ctx.reload(nd);
+      } catch (err) { toastErr(err.message); }
+    }
+  }));
+}
+
+/* -------------------------------------------------------------- ledgers tab */
+
+function finRenderLedgers(ctx) {
+  const d = ctx.data;
+  const main6 = d.ledgers.filter(l => !l.isPool);
+  const pool = d.pool;
+  const pctTotal = main6.reduce((a, l) => a + l.percentage, 0);
+  return `
+  <div class="card">
+    <h4>⚙ Allocation & Fund Settings</h4>
+    <div class="form-grid">
+      <div class="field full"><label class="check" style="display:flex;align-items:center;gap:8px">
+        <input type="checkbox" id="fin-auto" ${d.settings.autoAllocate ? 'checked' : ''}>
+        Auto-allocate income mara moja (mapato yakigawanywe kwenye ledgers 6 moja kwa moja)</label></div>
+      <div class="field"><label>Emergency Fund target (miezi ya gharama za kawaida)</label>
+        <select id="fin-em-months">
+          ${[3, 4, 5, 6].map(m => `<option ${m === d.settings.emergencyTargetMonths ? 'selected' : ''}>${m}</option>`).join('')}
+        </select></div>
+      <div class="field full fin-hint">
+        ${pctTotal !== 100
+          ? `<span style="color:var(--danger)">⚠ Jumla ya asilimia ni ${pctTotal}% — inapaswa kuwa 100%. Asilimia zilizopo zitatumika kwa uwiano wao.</span>`
+          : `Jumla ya asilimia: <b>100% ✓</b>. Asilimia zinatumika kwenye distributable balance (baada ya kutoa direct costs na madeni).`}
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h4>Ledgers</h4>
+    <div class="table-wrap"><table class="data"><thead><tr>
+      <th>Ledger</th><th class="num">%</th><th class="num">Opening</th><th class="num">Income</th>
+      <th class="num">Expenses</th><th class="num">Allocations</th><th class="num">Transfers In</th>
+      <th class="num">Transfers Out</th><th class="num">Balance</th><th></th>
+    </tr></thead><tbody>
+    ${main6.map(l => `<tr>
+      <td><span class="row-main">${esc(l.name)}</span>${l.targetMonthly ? `<br><span class="row-sub">Monthly target: ${fmtMoney(l.targetMonthly)}</span>` : ''}</td>
+      <td class="num">${l.percentage}%</td>
+      <td class="num">${fmtMoney(l.openingBalance)}</td>
+      <td class="num fin-pos">${fmtMoney(l.income)}</td>
+      <td class="num fin-neg">${fmtMoney(l.expense)}</td>
+      <td class="num">${fmtMoney(l.allocationIn)}</td>
+      <td class="num fin-pos">${fmtMoney(l.transferIn)}</td>
+      <td class="num fin-neg">${fmtMoney(l.transferOut)}</td>
+      <td class="num"><b>${fmtMoney(l.balance)}</b></td>
+      <td><div class="table-actions"><button class="icon-btn" title="Edit" data-led="${esc(l.id)}">✏️</button></div></td>
+    </tr>`).join('')}
+    ${pool ? `<tr style="background:var(--blue-soft)">
+      <td><span class="row-main">${esc(pool.name)}</span><br><span class="row-sub">${esc(pool.notes)}</span></td>
+      <td class="num">—</td><td class="num">${fmtMoney(pool.openingBalance)}</td>
+      <td class="num fin-pos">${fmtMoney(pool.income)}</td>
+      <td class="num fin-neg">${fmtMoney(pool.expense)}</td>
+      <td class="num">—</td><td class="num fin-pos">${fmtMoney(pool.transferIn)}</td>
+      <td class="num fin-neg">${fmtMoney(pool.transferOut)}</td>
+      <td class="num"><b>${fmtMoney(pool.balance)}</b></td><td></td>
+    </tr>` : ''}
+    </tbody></table></div>
+  </div>`;
+}
+
+function finBindLedgers(ctx) {
+  $('#fin-auto').addEventListener('change', async () => {
+    try {
+      const nd = await api('updateFinanceSettings', { autoAllocate: $('#fin-auto').checked });
+      toastOK($('#fin-auto').checked ? 'Auto-allocate: ON ✓' : 'Auto-allocate: OFF — tumia Allocate Pool Now');
+      ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
+  });
+  $('#fin-em-months').addEventListener('change', async () => {
+    try {
+      const nd = await api('updateFinanceSettings', { emergencyTargetMonths: Number(val('fin-em-months')) });
+      toastOK('Emergency target updated ✓'); ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
+  });
+  $$('[data-led]', $('#fin-body')).forEach(b => b.addEventListener('click', () => finLedgerModal(ctx, b.dataset.led)));
+}
+
+function finLedgerModal(ctx, id) {
+  const l = ctx.data.ledgers.find(x => x.id === id);
+  if (!l || l.isPool) return;
+  const m = openModal('Edit Ledger — ' + l.name, `
+    <div class="form-grid">
+      <div class="field"><label>Ledger name</label>${inputHTML('fin-l-name', l.name, 'text', '')}</div>
+      <div class="field"><label>Percentage (%)</label>${inputHTML('fin-l-pct', l.percentage, 'number', '0')}</div>
+      <div class="field"><label>Opening balance (TZS)</label>${inputHTML('fin-l-opening', l.openingBalance, 'number', '0')}</div>
+      <div class="field"><label>Monthly target (TZS) ${id === FIN_DIANA ? '' : '(Diana\'s Salary only)'}</label>
+        ${inputHTML('fin-l-target', l.targetMonthly, 'number', '0', id === FIN_DIANA ? '' : 'disabled')}</div>
+      <div class="field full"><label>Notes</label>${textareaHTML('fin-l-notes', l.notes, '', 3)}</div>
+    </div>
+    <div class="modal-foot" style="padding:14px 0 0">
+      <button class="btn btn-ghost" id="fin-l-cancel">Cancel</button>
+      <button class="btn btn-primary" id="fin-l-save">Save</button>
+    </div>`);
+  $('#fin-l-cancel').addEventListener('click', m.close);
+  $('#fin-l-save').addEventListener('click', async () => {
+    try {
+      const nd = await api('updateFinanceLedger', {
+        id, name: val('fin-l-name'), percentage: valNum('fin-l-pct'),
+        openingBalance: valNum('fin-l-opening'),
+        targetMonthly: id === FIN_DIANA ? valNum('fin-l-target') : undefined,
+        notes: val('fin-l-notes')
+      });
+      toastOK('Ledger updated ✓'); m.close(); ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
+  });
+}
+
+/* ---------------------------------------------------------------- bank tab */
+
+function finRenderBank(ctx) {
+  const d = ctx.data;
+  const recons = [...d.reconciliations].reverse();
+  return `
+  <div class="kpi-grid">
+    ${kpiCard('CRDB Bank Balance', d.totals.bankBalance === null ? '—' : fmtMoneyTZS(d.totals.bankBalance), 'Salio halisi la akaunti (recorded ' + (d.totals.lastReconDate ? fmtDate(d.totals.lastReconDate) : '—') + ')', '')}
+    ${kpiCard('Total Portfolio (ledgers)', fmtMoneyTZS(d.totals.portfolio), 'Jumla ya virtual funds zote', '')}
+    ${kpiCard('Difference', d.totals.difference === null ? '—' : (d.totals.difference >= 0 ? '+' : '−') + ' ' + fmtMoneyTZS(Math.abs(d.totals.difference)),
+      d.totals.difference === null ? '' : (d.totals.difference >= 0 ? 'Cash not yet posted to ledgers' : 'Bank entries pending'), d.totals.difference === null ? '' : (d.totals.difference >= 0 ? 'ok' : 'danger'))}
+  </div>
+  <div class="card">
+    <div class="fin-actions">
+      <button class="btn btn-primary" id="fin-rec-new">＋ Record CRDB Bank Balance</button>
+      <span class="fin-hint">Akaunti moja ya CRDB — kila ledger ina virtual balance yake. Rekodi salio la benki muda wowote na system itaonyesha tofauti na jumla ya ledgers.</span>
+    </div>
+    <div class="table-wrap" style="margin-top:14px">
+      ${recons.length ? `<table class="data"><thead><tr>
+        <th>Reconciliation</th><th>Date</th><th class="num">Bank Balance (CRDB)</th>
+        <th class="num">Ledgers Total</th><th class="num">Difference</th><th>Notes</th>
+      </tr></thead><tbody>
+      ${recons.map(r => `<tr>
+        <td class="row-sub nowrap">${esc(r.id)}</td>
+        <td class="nowrap">${fmtDate(r.date)}</td>
+        <td class="num">${fmtMoney(r.bankBalance)}</td>
+        <td class="num">${fmtMoney(r.ledgerTotal)}</td>
+        <td class="num ${r.difference >= 0 ? 'fin-pos' : 'fin-neg'}">${r.difference >= 0 ? '+' : '−'}${fmtMoney(Math.abs(r.difference))}</td>
+        <td>${esc(r.notes || '—')}</td>
+      </tr>`).join('')}
+      </tbody></table>` : emptyHTML('🏦', 'No bank reconciliations yet', 'Bonyeza Record CRDB Bank Balance kuanza kupatanisha benki na ledgers.')}
+    </div>
+  </div>`;
+}
+
+function finBindBank(ctx) {
+  const btn = $('#fin-rec-new');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    const m = openModal('Record CRDB Bank Balance', `
+      <div class="form-grid">
+        <div class="field"><label>Date</label>${inputHTML('fin-r-date', todayISO(), 'date')}</div>
+        <div class="field"><label>Bank balance (TZS) <span class="req">*</span></label>${inputHTML('fin-r-bal', '', 'number', '0')}</div>
+        <div class="field full"><label>Notes</label>${inputHTML('fin-r-notes', '', 'text', 'e.g. cash not yet deposited')}</div>
+        <div class="field full fin-hint">Ledgers total sasa hivi: <b>${fmtMoneyTZS(ctx.data.totals.portfolio)}</b>. System itahesabu tofauti automatically.</div>
+      </div>
+      <div class="modal-foot" style="padding:14px 0 0">
+        <button class="btn btn-ghost" id="fin-r-cancel">Cancel</button>
+        <button class="btn btn-primary" id="fin-r-save">Record</button>
+      </div>`);
+    $('#fin-r-cancel').addEventListener('click', m.close);
+    $('#fin-r-save').addEventListener('click', async () => {
+      if (val('fin-r-bal') === '') { setInvalid('fin-r-bal', true); toastErr('Bank balance is required'); return; }
+      try {
+        const nd = await api('createReconciliation', {
+          date: val('fin-r-date') || todayISO(), bankBalance: valNum('fin-r-bal'), notes: val('fin-r-notes')
+        });
+        toastOK('Bank balance recorded ✓'); m.close(); ctx.reload(nd);
+      } catch (err) { toastErr(err.message); }
+    });
+  });
+}
+
+/* ------------------------------------------------------------- reports tab */
+
+function finRenderReports(ctx) {
+  const d = ctx.data;
+  const months = [...new Set(d.transactions.map(t => t.date.slice(0, 7)))].sort().reverse();
+  const cur = todayISO().slice(0, 7);
+  const def = months.includes(cur) ? cur : (months[0] || cur);
+  return `
+  <div class="card no-print" style="margin-bottom:14px">
+    <div class="filter-bar">
+      <div class="field" style="min-width:180px"><label>Month</label>
+        <select id="fin-rp-month">${months.map(m => `<option ${m === def ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <span class="spacer" style="flex:1"></span>
+      <button class="btn btn-outline btn-sm" id="fin-rp-print">🖨 Print Monthly Report (PDF moja)</button>
+    </div>
+  </div>
+  <div id="fin-rp-body"></div>`;
+}
+
+function finBindReports(ctx) {
+  const render = () => {
+    const month = val('fin-rp-month') || todayISO().slice(0, 7);
+    $('#fin-rp-body').innerHTML = finMonthReportHTML(ctx.data, month);
+  };
+  $('#fin-rp-month').addEventListener('change', render);
+  $('#fin-rp-print').addEventListener('click', () => {
+    const month = val('fin-rp-month') || todayISO().slice(0, 7);
+    const body = finMonthReportHTML(ctx.data, month);
+    finPrintDoc('Monthly Financial Report — ' + month, 'Finance & Virtual Funds', body);
+  });
+  render();
+}
+
+/** Per-ledger monthly movements: opening, income, expenses, allocations,
+ *  transfers in/out and closing — computed for the selected month only. */
+function finMonthReportRows(data, month) {
+  const txM = data.transactions.filter(t => t.date.slice(0, 7) === month);
+  const txP = data.transactions.filter(t => t.date.slice(0, 7) < month);
+  const trM = data.transfers.filter(t => t.date.slice(0, 7) === month);
+  const trP = data.transfers.filter(t => t.date.slice(0, 7) < month);
+  const allocTotalM = finSum(txM, t => t.type === 'Allocation');
+  const allocTotalP = finSum(txP, t => t.type === 'Allocation');
+  return data.ledgers.map(l => {
+    const pool = l.isPool;
+    const opening = l.openingBalance
+      + finSum(txP, t => t.ledgerId === l.id && t.type === 'Income')
+      + (pool ? 0 : finSum(txP, t => t.ledgerId === l.id && t.type === 'Allocation'))
+      - finSum(txP, t => t.ledgerId === l.id && t.type === 'Expense')
+      + finSum(trP, t => t.toLedgerId === l.id) - finSum(trP, t => t.fromLedgerId === l.id)
+      - (pool ? allocTotalP : 0);
+    const income = finSum(txM, t => t.ledgerId === l.id && t.type === 'Income');
+    const expense = finSum(txM, t => t.ledgerId === l.id && t.type === 'Expense');
+    const alloc = pool ? -allocTotalM : finSum(txM, t => t.ledgerId === l.id && t.type === 'Allocation');
+    const trIn = finSum(trM, t => t.toLedgerId === l.id);
+    const trOut = finSum(trM, t => t.fromLedgerId === l.id);
+    const closing = opening + income + (pool ? 0 : alloc) - expense + trIn - trOut - (pool ? allocTotalM : 0);
+    return { ledger: l, opening, income, expense, alloc, trIn, trOut, closing };
+  });
+}
+
+function finMonthReportHTML(data, month) {
+  const rows = finMonthReportRows(data, month);
+  const txs = data.transactions.filter(t => t.date.slice(0, 7) === month)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const dianaPaid = finSum(txs, t => t.ledgerId === FIN_DIANA && t.type === 'Expense');
+  const emergencyUsed = finSum(txs, t => t.ledgerId === FIN_EMERGENCY && t.type === 'Expense');
+  const tot = f => rows.reduce((a, r) => a + r[f], 0);
+  const main = rows.filter(r => !r.ledger.isPool);
+  const pool = rows.find(r => r.ledger.isPool);
+  return `
+  <div class="card">
+    <h4 style="margin-bottom:10px">📅 Monthly Financial Report — ${esc(month)}</h4>
+    <div class="table-wrap"><table class="data"><thead><tr>
+      <th>Ledger</th><th class="num">Opening</th><th class="num">Income</th><th class="num">Expenses</th>
+      <th class="num">Allocations</th><th class="num">Transfers In</th><th class="num">Transfers Out</th><th class="num">Closing</th>
+    </tr></thead><tbody>
+    ${main.map(r => `<tr>
+      <td><b>${esc(r.ledger.name)}</b></td>
+      <td class="num">${fmtMoney(r.opening)}</td>
+      <td class="num fin-pos">${fmtMoney(r.income)}</td>
+      <td class="num fin-neg">${fmtMoney(r.expense)}</td>
+      <td class="num">${fmtMoney(r.alloc)}</td>
+      <td class="num fin-pos">${fmtMoney(r.trIn)}</td>
+      <td class="num fin-neg">${fmtMoney(r.trOut)}</td>
+      <td class="num"><b>${fmtMoney(r.closing)}</b></td>
+    </tr>`).join('')}
+    ${pool ? `<tr style="background:var(--blue-soft)">
+      <td>${esc(pool.ledger.name)}</td>
+      <td class="num">${fmtMoney(pool.opening)}</td>
+      <td class="num fin-pos">${fmtMoney(pool.income)}</td>
+      <td class="num fin-neg">${fmtMoney(pool.expense)}</td>
+      <td class="num fin-neg">${fmtMoney(pool.alloc)}</td>
+      <td class="num fin-pos">${fmtMoney(pool.trIn)}</td>
+      <td class="num fin-neg">${fmtMoney(pool.trOut)}</td>
+      <td class="num"><b>${fmtMoney(pool.closing)}</b></td>
+    </tr>` : ''}
+    <tr style="border-top:2px solid var(--navy)">
+      <td><b>Total Portfolio (end of month)</b></td>
+      <td class="num"><b>${fmtMoney(tot('opening'))}</b></td>
+      <td class="num"><b>${fmtMoney(tot('income'))}</b></td>
+      <td class="num"><b>${fmtMoney(tot('expense'))}</b></td>
+      <td class="num"><b>${fmtMoney(tot('alloc'))}</b></td>
+      <td class="num"><b>${fmtMoney(tot('trIn'))}</b></td>
+      <td class="num"><b>${fmtMoney(tot('trOut'))}</b></td>
+      <td class="num"><b>${fmtMoney(tot('closing'))}</b></td>
+    </tr>
+    </tbody></table></div>
+    <div class="kpi-grid" style="margin-top:10px">
+      ${kpiCard("Diana's Salary paid", fmtMoneyTZS(dianaPaid), 'this month', dianaPaid > 0 ? 'ok' : '')}
+      ${kpiCard('Emergency Fund used', fmtMoneyTZS(emergencyUsed), 'this month', emergencyUsed > 0 ? 'warn' : '')}
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h4 style="margin-bottom:10px">Muamala ya mwezi huu (${txs.length})</h4>
+    <div class="table-wrap"><table class="data"><thead><tr>
+      <th>Date</th><th>ID</th><th>Type</th><th>Ledger</th><th>Description</th><th class="num">Amount</th>
+    </tr></thead><tbody>
+    ${txs.map(t => `<tr>
+      <td class="nowrap">${fmtDate(t.date)}</td>
+      <td class="row-sub nowrap">${esc(t.id)}</td>
+      <td>${finTxBadge(t)}</td>
+      <td class="nowrap">${esc(finLedgerName(data, t.ledgerId))}</td>
+      <td>${esc(t.description)}</td>
+      <td class="num">${finTxSigned(t)}</td>
+    </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--text-faint)">No transactions this month</td></tr>'}
+    </tbody></table></div>
+  </div>`;
+}
+
+/* ----------------------------------------------------- printing (one PDF) */
+
+/** Open one print window containing the whole document — browser print →
+ *  Save as PDF. All transactions/report sections go into ONE document, so
+ *  muamala zinatoka kwenye PDF moja, siyo kimoja kimoja. */
+function finPrintDoc(title, sub, bodyHTML) {
+  const w = window.open('', '_blank', 'width=900,height=700');
+  if (!w) { toastErr('Popup blocked — allow popups to export documents.'); return; }
+  const base = location.href.replace(/[^/]*$/, '');
+  w.document.open();
+  w.document.write(`<!DOCTYPE html><html><head><base href="${base}"><meta charset="utf-8"><title>${esc(title)} — Dee Cleaners</title>
+    <link rel="stylesheet" href="styles.css"></head><body>
+    <div class="doc-paper">
+      <div class="doc-head">
+        <img src="icons/logo.png" alt="Dee Cleaners">
+        <div class="doc-company"><h1>Dee Cleaners</h1><div class="doc-tag">Finance</div>
+        <p>${esc(sub)} · Generated ${fmtDateLong(todayISO())}</p></div>
+      </div>
+      ${bodyHTML}
+    </div>
+    <div class="doc-btns"><button class="btn btn-primary" onclick="window.print()">🖨 Print / Save as PDF</button></div>
+    </body></html>`);
+  w.document.close();
+}
+
+function finPrintTransactions(data, txs) {
+  const totalIn = txs.filter(t => t.type === 'Income').reduce((a, t) => a + t.amount, 0);
+  const totalOut = txs.filter(t => t.type === 'Expense').reduce((a, t) => a + t.amount, 0);
+  const body = `
+    <h4 style="margin-bottom:10px">Transaction History (${txs.length} records)</h4>
+    <div class="table-wrap"><table class="data"><thead><tr>
+      <th>Date</th><th>ID</th><th>Type</th><th>Ledger</th><th>Description</th><th>Method</th><th class="num">Amount</th>
+    </tr></thead><tbody>
+    ${txs.map(t => `<tr>
+      <td class="nowrap">${fmtDate(t.date)}</td>
+      <td class="nowrap">${esc(t.id)}</td>
+      <td>${esc(t.type)}</td>
+      <td class="nowrap">${esc(finLedgerName(data, t.ledgerId))}</td>
+      <td>${esc(t.description)}${t.orderId ? `<br><span class="row-sub">Order ${esc(t.orderId)}</span>` : ''}${t.paymentId ? `<br><span class="row-sub">Payment ${esc(t.paymentId)}</span>` : ''}</td>
+      <td>${esc(t.method || '—')}</td>
+      <td class="num">${t.type === 'Expense' ? '−' : '+'}${fmtMoney(t.amount)}</td>
+    </tr>`).join('') || '<tr><td colspan="7" style="text-align:center">No transactions</td></tr>'}
+    </tbody></table></div>
+    <div class="doc-summary">
+      <div class="s-row"><span>Total Income</span><b>${fmtMoneyTZS(totalIn)}</b></div>
+      <div class="s-row"><span>Total Expenses</span><b>${fmtMoneyTZS(totalOut)}</b></div>
+      <div class="s-row grand"><span>Net</span><b>${fmtMoneyTZS(totalIn - totalOut)}</b></div>
+    </div>`;
+  finPrintDoc('Transaction History', 'All listed transactions in one PDF', body);
+}
+
+const FIN_TAB_VIEWS = {
+  dashboard: { render: finRenderDashboard, bind: finBindDashboard },
+  transactions: { render: finRenderTransactions, bind: finBindTransactions },
+  transfers: { render: finRenderTransfers, bind: finBindTransfers },
+  ledgers: { render: finRenderLedgers, bind: finBindLedgers },
+  bank: { render: finRenderBank, bind: finBindBank },
+  reports: { render: finRenderReports, bind: finBindReports }
 };
 
 /* ==========================================================================
