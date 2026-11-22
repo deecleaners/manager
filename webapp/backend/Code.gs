@@ -258,7 +258,6 @@ var DEFAULT_FINANCE_SETTINGS = { autoAllocate: 'YES', emergencyTargetMonths: 3 }
 var DEFAULT_SETTINGS = [
   ['Business Name', 'Dee Cleaners'],
   ['Phone 1', '+255 693 806 051'],
-  ['Phone 2', '+255 762 292 439'],
   ['Email', 'deecleanerscleaningservices@gmail.com'],
   ['Address', 'Magomeni, Mikumi'],
   ['Website', ''],
@@ -538,6 +537,11 @@ function ensureSetup() {
   }
   var settings = ss.getSheetByName(SHEETS.SETTINGS);
 
+  // 1b. Retired defaults migration: the secondary phone +255 762 292 439 is no
+  // longer in use — blank its value on existing workbooks (the key row stays
+  // so the info block above the list sections keeps parsing correctly).
+  retireDefaultSetting(settings, 'Phone 2', '+255 762 292 439');
+
   // 2. Settings list sections (additive — existing rows are preserved)
   var existing = {};
   var values = settings.getRange(1, 1, Math.max(settings.getLastRow(), 1), 7).getValues();
@@ -583,6 +587,21 @@ function ensureSetup() {
     ensureOrdersFormulas(orders);
   }
   return ss;
+}
+
+/** Blank the value of a default setting row when it still holds a retired
+ *  value (idempotent). The key row itself is kept so the settings info block
+ *  keeps parsing correctly — the app already ignores empty values. */
+function retireDefaultSetting(sheet, key, retiredValue) {
+  var last = Math.max(sheet.getLastRow(), DATA_START_ROW - 1);
+  var vals = sheet.getRange(DATA_START_ROW, 1, last - DATA_START_ROW + 1, 2).getValues();
+  for (var r = 0; r < vals.length; r++) {
+    if (String(vals[r][0] || '').trim() === key &&
+        String(vals[r][1] || '').trim() === retiredValue) {
+      sheet.getRange(DATA_START_ROW + r, 2).setValue('');
+      return;
+    }
+  }
 }
 
 /** Append any default rows missing from an existing list section

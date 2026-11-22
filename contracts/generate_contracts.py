@@ -39,7 +39,7 @@ BUSINESS = {
     'en': {
         'name': 'Dee Cleaners',
         'address': 'Magomeni, Mikumi',
-        'phones': '+255 693 806 051 / +255 762 292 439',
+        'phones': '+255 693 806 051',
         'email': 'deecleanerscleaningservices@gmail.com',
         'title': 'Househelp Employment Agreement',
         'subtitle': 'Househelp Agreement Form & Terms and Conditions',
@@ -68,12 +68,12 @@ BUSINESS = {
         'sig_employer': 'Signature (Employer)',
         'sig_househelp': 'Signature (Househelp)',
         'sig_date': 'Date',
-        'footer': 'Dee Cleaners — Magomeni, Mikumi · +255 693 806 051 / +255 762 292 439 · deecleanerscleaningservices@gmail.com',
+        'footer': 'Dee Cleaners — Magomeni, Mikumi · +255 693 806 051 · deecleanerscleaningservices@gmail.com',
     },
     'sw': {
         'name': 'Dee Cleaners',
         'address': 'Magomeni, Mikumi',
-        'phones': '+255 693 806 051 / +255 762 292 439',
+        'phones': '+255 693 806 051',
         'email': 'deecleanerscleaningservices@gmail.com',
         'title': 'Mkataba wa Ajira ya Mfanyakazi wa Nyumbani',
         'subtitle': 'Fomu ya Makubaliano ya Mfanyakazi wa Nyumbani na Masharti',
@@ -102,7 +102,7 @@ BUSINESS = {
         'sig_employer': 'Sahihi (Mwajiri)',
         'sig_househelp': 'Sahihi (Mfanyakazi)',
         'sig_date': 'Tarehe',
-        'footer': 'Dee Cleaners — Magomeni, Mikumi · +255 693 806 051 / +255 762 292 439 · deecleanerscleaningservices@gmail.com',
+        'footer': 'Dee Cleaners — Magomeni, Mikumi · +255 693 806 051 · deecleanerscleaningservices@gmail.com',
     },
 }
 

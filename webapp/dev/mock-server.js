@@ -80,7 +80,7 @@ const sum = arr => arr.reduce((a, b) => a + b, 0);
 const settings = {
   'Business Name': 'Dee Cleaners',
   'Phone 1': '+255 693 806 051',
-  'Phone 2': '+255 762 292 439',
+  
   'Email': 'deecleanerscleaningservices@gmail.com',
   'Address': 'Magomeni, Mikumi',
   'Website': '',

@@ -98,7 +98,7 @@ DATE_FMT = "@"          # dates are stored as ISO strings (YYYY-MM-DD)
 SETTINGS_INFO = [
     ("Business Name", "Dee Cleaners"),
     ("Phone 1", "+255 693 806 051"),
-    ("Phone 2", "+255 762 292 439"),
+
     ("Email", "deecleanerscleaningservices@gmail.com"),
     ("Address", "Magomeni, Mikumi"),
     ("Website", ""),

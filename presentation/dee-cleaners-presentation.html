@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dee Cleaners — Business Management System</title>
+<style>
+  /* ============ print setup: one 16:9 slide per page ============ */
+  @page { size: 13.333in 7.5in; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { margin: 0; background: #dde5ef; }
+
+  .slide {
+    width: 1280px; height: 720px;
+    position: relative; overflow: hidden;
+    background: #ffffff; color: #1b2437;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    page-break-after: always;
+    margin: 26px auto;
+    box-shadow: 0 10px 40px rgba(22,38,77,.25);
+  }
+  .slide:last-child { page-break-after: auto; }
+
+  @media print {
+    body { background: #fff; }
+    .slide { margin: 0; box-shadow: none; }
+  }
+
+  /* ============ shared slide elements ============ */
+  .pad { position: absolute; top: 0; left: 0; right: 0; bottom: 0; padding: 54px 60px 64px; }
+  .eyebrow {
+    font-size: 15px; font-weight: 800; letter-spacing: 3.5px;
+    text-transform: uppercase; color: #2d9ed6; margin-bottom: 10px;
+  }
+  h1 { font-size: 46px; font-weight: 800; color: #213668; line-height: 1.12; letter-spacing: -.5px; }
+  h1 .lite { color: #2d9ed6; }
+  .bar { width: 74px; height: 6px; border-radius: 3px; background: linear-gradient(90deg,#213668,#2d9ed6); margin: 18px 0 22px; }
+  p.lead { font-size: 21px; color: #5a6a85; line-height: 1.55; }
+  .foot {
+    position: absolute; left: 60px; right: 60px; bottom: 22px;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 12.5px; color: #8b97ad; border-top: 1px solid #e3e9f2; padding-top: 12px;
+  }
+  .foot .pg { margin-left: auto; font-weight: 700; color: #5a6a85; }
+  .foot img { height: 20px; width: 20px; border-radius: 4px; }
+
+  .cols { display: flex; gap: 34px; }
+  .col { flex: 1; min-width: 0; }
+
+  .card {
+    background: #f7fafd; border: 1px solid #e3e9f2; border-radius: 14px;
+    padding: 20px 22px; margin-bottom: 14px;
+  }
+  .card h3 { font-size: 19px; color: #213668; margin-bottom: 6px; }
+  .card p { font-size: 15.5px; color: #5a6a85; line-height: 1.5; }
+
+  ul.tick { list-style: none; }
+  ul.tick li {
+    font-size: 17.5px; color: #141b2c; font-weight: 500; padding: 7px 0 7px 34px; position: relative; line-height: 1.35;
+  }
+  ul.tick li::before {
+    content: ""; position: absolute; left: 2px; top: 12px; width: 18px; height: 18px;
+    background: #e6f4fb; border-radius: 6px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232d9ed6'%3E%3Cpath d='M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'/%3E%3C/svg%3E");
+    background-size: 14px; background-position: center; background-repeat: no-repeat;
+  }
+  ul.tick li b { color: #213668; }
+
+  .stat-row { display: flex; gap: 14px; }
+  .stat {
+    flex: 1; background: linear-gradient(160deg,#213668,#2e69a2); color: #fff;
+    border-radius: 14px; padding: 18px 16px 14px; text-align: center;
+  }
+  .stat .v { font-size: 27px; font-weight: 800; letter-spacing: -.5px; }
+  .stat .l { font-size: 13px; opacity: .85; margin-top: 3px; line-height: 1.3; }
+  .stat.sky { background: linear-gradient(160deg,#2d9ed6,#2e69a2); }
+  .stat.grn { background: linear-gradient(160deg,#1d9e5c,#2e8f57); }
+
+  table.data { width: 100%; border-collapse: collapse; font-size: 16px; }
+  table.data th {
+    text-align: left; font-size: 12.5px; text-transform: uppercase; letter-spacing: 1.2px;
+    color: #8b97ad; padding: 6px 10px; border-bottom: 2px solid #e3e9f2;
+  }
+  table.data td { padding: 10px; border-bottom: 1px solid #eef2f8; color: #141b2c; font-weight: 600; }
+  table.data td b { font-weight: 800; }
+  table.data td.num, table.data th.num { text-align: right; }
+  table.data tr:last-child td { border-bottom: none; }
+  .chip {
+    display: inline-block; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 20px;
+    background: #e6f4fb; color: #2d9ed6;
+  }
+  .chip.grn { background: #e5f6ec; color: #1d9e5c; }
+  .chip.vio { background: #f0ebfb; color: #7a5cc4; }
+
+  .shot {
+    background: #fff; border: 1px solid #c9d4e4; border-radius: 14px;
+    overflow: hidden; box-shadow: 0 8px 26px rgba(22,38,77,.18);
+  }
+  .shot .chrome {
+    display: flex; align-items: center; gap: 6px; background: #eef2f8;
+    padding: 9px 14px; border-bottom: 1px solid #dde5ef;
+  }
+  .shot .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .shot .url {
+    margin-left: 10px; flex: 1; background: #fff; border: 1px solid #dde5ef; border-radius: 6px;
+    font-size: 12px; color: #5a6a85; padding: 3px 12px; white-space: nowrap; overflow: hidden;
+  }
+  .shot img { width: 100%; display: block; object-fit: cover; object-position: top; }
+
+  .ledger-tbl td b { color: #213668; }
+  .pct { font-weight: 800; color: #2d9ed6; }
+  .big-num { font-size: 38px; font-weight: 800; color: #213668; line-height: 1; }
+  .sub-num { font-size: 15px; color: #8b97ad; margin-top: 6px; }
+
+  /* ============ cover ============ */
+  .cover { background: linear-gradient(135deg,#16264d 0%,#213668 55%,#2e69a2 100%); color: #fff; }
+  .cover .pad { display: flex; flex-direction: column; justify-content: center; }
+  .cover .logo-card {
+    width: 118px; height: 118px; background: #fff; border-radius: 26px; padding: 12px;
+    box-shadow: 0 14px 40px rgba(0,0,0,.35); margin-bottom: 30px;
+  }
+  .cover .logo-card img { width: 100%; height: 100%; object-fit: contain; }
+  .cover h1 { font-size: 58px; color: #fff; letter-spacing: -.5px; }
+  .cover h1 span { color: #6ec4ec; }
+  .cover .tag { font-size: 23px; color: #cfe6f7; margin-top: 14px; font-weight: 500; }
+  .cover .meta { margin-top: 44px; font-size: 16px; color: #9db9d8; line-height: 1.7; }
+  .cover .meta b { color: #fff; }
+  .cover .foot { border-top-color: rgba(255,255,255,.18); color: #9db9d8; }
+
+  .thank { background: linear-gradient(135deg,#16264d 0%,#213668 60%,#2e69a2 100%); color: #fff; }
+  .thank h1 { color: #fff; }
+  .thank .lead { color: #cfe6f7; }
+  .thank .contact-box {
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18);
+    border-radius: 16px; padding: 22px 26px; font-size: 18px; line-height: 2;
+  }
+  .thank .contact-box b { color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- ================= 1. COVER ================= -->
+<section class="slide cover">
+  <div class="pad">
+    <div class="logo-card"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt="Dee Cleaners logo"></div>
+    <h1>Dee Cleaners<br><span>Business Management System</span></h1>
+    <div class="tag">Professional Cleaning &amp; Househelp Services — powered by a modern digital system</div>
+    <div class="meta">
+      Presented by <b>Diana Deogratius</b> · Magomeni, Mikumi · November 2026
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Confidential presentation
+    <span class="pg">1</span></div>
+</section>
+
+<!-- ================= 2. ABOUT ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">About Us</div>
+    <h1>Who is <span class="lite">Dee Cleaners</span>?</h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col">
+        <p class="lead">A professional cleaning and househelp service company based at <b>Magomeni, Mikumi</b>, serving homes, offices and shops with trained workers and a modern management system.</p>
+        <div class="card" style="margin-top:16px">
+          <h3>📞 Contact</h3>
+          <p>+255 693 806 051<br>deecleanerscleaningservices@gmail.com</p>
+        </div>
+        <div class="card">
+          <h3>📍 Service area</h3>
+          <p>Magomeni, Mikumi and surrounding areas — househelp placements available nationwide in Tanzania.</p>
+        </div>
+      </div>
+      <div class="col">
+        <div class="stat-row" style="margin-bottom:14px">
+          <div class="stat"><div class="v">20+</div><div class="l">Services in the catalogue</div></div>
+          <div class="stat sky"><div class="v">6</div><div class="l">Business lines managed digitally</div></div>
+        </div>
+        <ul class="tick">
+          <li><b>Home &amp; Office Cleaning</b> — rooms, kitchen, toilet, windows</li>
+          <li><b>Sofa Cleaning</b> — all sofa sizes, set pricing</li>
+          <li><b>Laundry &amp; Ironing</b> — bundles, curtains, gowns, blankets</li>
+          <li><b>Shop Cleaning</b> — normal &amp; deep shop cleaning</li>
+          <li><b>Specialized</b> — shoes, sewer, carpet, fumigation, gardening</li>
+          <li><b>Househelp Placement</b> — live-in &amp; live-out, with contracts</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">2</span></div>
+</section>
+
+<!-- ================= 3. SYSTEM AT A GLANCE ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">The System</div>
+    <h1>One system, <span class="lite">everything under control</span></h1>
+    <div class="bar"></div>
+    <div class="cols" style="gap:18px">
+      <div class="col">
+        <div class="card"><h3>🌐 Web application</h3>
+          <p>Works on any phone, tablet or computer — no installation needed. Installs as an app (PWA) for quick access.</p></div>
+        <div class="card"><h3>📗 Single source of truth</h3>
+          <p>All records are stored safely in the business workbook — every screen reads live data, so nothing is duplicated or lost.</p></div>
+        <div class="card"><h3>🔐 Secure access</h3>
+          <p>Protected API with an access key; only authorised devices connect to the business data.</p></div>
+      </div>
+      <div class="col">
+        <div class="card"><h3>⚙️ 12+ integrated modules</h3>
+          <p>Dashboard · Orders · Customers · Payments · Expenses · Househelps · Employers · Placements · Contracts · Salary Payments · Complaints · Replacements · Attendance · Reminders · Invoices · Receipts · Reports · Finance &amp; Virtual Funds.</p></div>
+        <div class="card"><h3>🤖 Automatic everywhere</h3>
+          <p>Order balances, payment statuses, househelp statuses, fund allocations and ledgers all update <b>automatically</b> — no manual calculations.</p></div>
+        <div class="card"><h3>🖨 Professional documents</h3>
+          <p>Invoices, receipts, househelp agreements and monthly reports are printed straight from the system — all transactions in one PDF.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">3</span></div>
+</section>
+
+<!-- ================= 4. DASHBOARD ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Module 1</div>
+    <h1>Live Dashboard</h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 330px">
+        <p class="lead" style="font-size:18px">See the whole business at a glance — updated live from the records.</p>
+        <ul class="tick" style="margin-top:10px">
+          <li><b>Revenue &amp; profit</b> — today, this month, last 30 days</li>
+          <li><b>Outstanding payments</b> and customers to follow up</li>
+          <li><b>Househelp status</b> — active placements &amp; contracts</li>
+          <li><b>Reminders due</b> this month, shown automatically</li>
+          <li>12 charts: revenue, profit, services, payments, househelps…</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="shot">
+          <div class="chrome"><span class="dot" style="background:#f4a3ad"></span><span class="dot" style="background:#f7d47c"></span><span class="dot" style="background:#9fe0b0"></span><div class="url">deecleaners.github.io/manager — Dashboard</div></div>
+          <img src="img/dashboard.png" style="height:440px" alt="Dee Cleaners dashboard screenshot">
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">4</span></div>
+</section>
+
+<!-- ================= 5. ORDERS & CUSTOMERS ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Module 2</div>
+    <h1>Orders &amp; Customers</h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 330px">
+        <p class="lead" style="font-size:18px">Every job is recorded professionally, from quote to completion.</p>
+        <ul class="tick" style="margin-top:10px">
+          <li><b>Multi-service orders</b> — combine services in one order with live totals</li>
+          <li><b>Status tracking</b> — pending → in progress → completed, with payment status</li>
+          <li><b>Automatic balances</b> — total, paid and remaining are always correct</li>
+          <li><b>Customer profiles</b> — full history of orders, payments and services</li>
+          <li><b>Pricing catalogue</b> — all services with set prices</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="shot">
+          <div class="chrome"><span class="dot" style="background:#f4a3ad"></span><span class="dot" style="background:#f7d47c"></span><span class="dot" style="background:#9fe0b0"></span><div class="url">deecleaners.github.io/manager — Orders</div></div>
+          <img src="img/orders.png" style="height:440px" alt="Dee Cleaners orders screenshot">
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">5</span></div>
+</section>
+
+<!-- ================= 6. PAYMENTS, INVOICES & RECEIPTS ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Module 3</div>
+    <h1>Payments, Invoices &amp; Receipts</h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 330px">
+        <ul class="tick">
+          <li><b>All payment methods</b> — Cash, M-Pesa, Tigo Pesa, Airtel Money, Bank Transfer</li>
+          <li><b>Automatic order sync</b> — a payment instantly updates the order's paid amount and balance</li>
+          <li><b>Professional invoices</b> per order — print or save as PDF</li>
+          <li><b>Official receipts</b> — single payment or the full order history on one receipt</li>
+          <li><b>No double counting</b> — every payment links to its order</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="card" style="background:#fff">
+          <h3>🧾 Sample Receipt — Order DC-0006</h3>
+          <table class="data" style="margin-top:6px">
+            <thead><tr><th>Date</th><th>Payment ID</th><th>Method</th><th>Reference</th><th class="num">Amount</th></tr></thead>
+            <tbody>
+              <tr><td>19/11/2026</td><td>PAY-0004</td><td>Bank Transfer</td><td>CRB-4401</td><td class="num">150,000</td></tr>
+              <tr><td colspan="4" style="text-align:right;color:#5a6a85">Order Total / Paid / Balance</td><td class="num"><b>200,000 · 150,000 · 50,000</b></td></tr>
+            </tbody>
+          </table>
+          <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+            <span class="chip">🖨 Print</span><span class="chip grn">⬇ PDF</span>
+            <span class="chip vio">Receipt covers all order transactions</span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>📄 All documents in one click</h3>
+          <p>Receipts for a whole period, transaction history and monthly reports are exported in <b>one single PDF</b> — not one by one.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">6</span></div>
+</section>
+
+<!-- ================= 7. HOUSEHELP SERVICE ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Module 4</div>
+    <h1>Househelp Service</h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 330px">
+        <p class="lead" style="font-size:18px">From matching to contract — the complete househelp workflow.</p>
+        <ul class="tick" style="margin-top:10px">
+          <li><b>Househelp registry</b> — skills, experience, availability, NIDA, status</li>
+          <li><b>Employer matching</b> — placements by category and budget</li>
+          <li><b>Written contracts</b> — English &amp; Swahili agreements, printed from the system</li>
+          <li><b>Salary management</b> — monthly disbursements tracked</li>
+          <li><b>Complaints &amp; replacements</b> — resolved with a clear process</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="card" style="background:#fff">
+          <h3>🤝 Clear Terms — agreed from day one</h3>
+          <table class="data" style="margin-top:6px">
+            <thead><tr><th>Placement Term</th><th class="num">Commission (agency fee)</th></tr></thead>
+            <tbody>
+              <tr><td><b>6 Months</b></td><td class="num pct">150,000</td></tr>
+              <tr><td><b>1 Year</b></td><td class="num pct">250,000</td></tr>
+              <tr><td><b>Forever</b> <span class="chip" style="margin-left:8px">fixed</span></td><td class="num pct">300,000 – 500,000</td></tr>
+            </tbody>
+          </table>
+          <p style="font-size:15px;color:#5a6a85;margin-top:12px">Termination by the employer before the term ends: <b style="color:#c2384d">500,000</b> contract-breaking fee — after payment, Dee Cleaners is no longer responsible for that househelp.</p>
+        </div>
+        <div class="shot" style="margin-bottom:0">
+          <div class="chrome"><span class="dot" style="background:#f4a3ad"></span><span class="dot" style="background:#f7d47c"></span><span class="dot" style="background:#9fe0b0"></span><div class="url">deecleaners.github.io/manager — Placements</div></div>
+          <img src="img/househelps.png" style="height:192px" alt="Dee Cleaners placements screenshot">
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">7</span></div>
+</section>
+
+<!-- ================= 8. FINANCE ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Module 5</div>
+    <h1>Finance &amp; Virtual Funds</h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 430px">
+        <p class="lead" style="font-size:18px">One CRDB bank account, <b>six independent virtual ledgers</b> — every shilling has a purpose, every balance updates automatically.</p>
+        <table class="data" style="margin-top:14px">
+          <thead><tr><th>Ledger</th><th class="num">Share</th><th>Purpose</th></tr></thead>
+          <tbody class="ledger-tbl">
+            <tr><td><b>Operations</b></td><td class="num pct">15%</td><td>Office, marketing, communication</td></tr>
+            <tr><td><b>Working Capital</b></td><td class="num pct">30%</td><td>Workers, materials, running costs</td></tr>
+            <tr><td><b>Diana's Salary</b></td><td class="num pct">25%</td><td>Monthly target: 700,000</td></tr>
+            <tr><td><b>Savings &amp; Expansion</b></td><td class="num pct">15%</td><td>Machines, growth, new projects</td></tr>
+            <tr><td><b>Emergency Fund</b></td><td class="num pct">10%</td><td>Target: 3–6 months of costs ✓</td></tr>
+            <tr><td><b>Tax &amp; Obligations</b></td><td class="num pct">5%</td><td>Taxes, licences, permits</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="col">
+        <div class="shot">
+          <div class="chrome"><span class="dot" style="background:#f4a3ad"></span><span class="dot" style="background:#f7d47c"></span><span class="dot" style="background:#9fe0b0"></span><div class="url">deecleaners.github.io/manager — Finance &amp; Virtual Funds</div></div>
+          <img src="img/finance.png" style="height:440px" alt="Dee Cleaners finance screenshot">
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">8</span></div>
+</section>
+
+<!-- ================= 9. REPORTS ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Module 6</div>
+    <h1>Reports &amp; Analytics</h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col">
+        <p class="lead" style="font-size:18px">15+ ready reports — daily, weekly, monthly, yearly and per service line.</p>
+        <ul class="tick" style="margin-top:10px">
+          <li><b>Profit &amp; Loss</b> — revenue, transport, direct costs, net profit</li>
+          <li><b>Outstanding payments</b> — who owes what, sorted</li>
+          <li><b>Customer, service &amp; laundry reports</b></li>
+          <li><b>Househelp reports</b> — placements, contracts, complaints</li>
+          <li><b>Payments report</b> with totals for any period</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="card" style="background:#fff">
+          <h3>📅 Monthly Financial Report</h3>
+          <p style="font-size:15.5px">Per ledger: opening, income, expenses, allocations, transfers, closing — plus every transaction of the month, printed in <b>one PDF</b>.</p>
+        </div>
+        <div class="card" style="background:#fff">
+          <h3>🏦 Bank Reconciliation</h3>
+          <p style="font-size:15.5px">Actual CRDB balance vs the total of the virtual ledgers — the difference is shown automatically, any time.</p>
+        </div>
+        <div class="stat-row" style="margin-top:4px">
+          <div class="stat"><div class="v">15+</div><div class="l">Report types</div></div>
+          <div class="stat sky"><div class="v">1 PDF</div><div class="l">Whole month in one document</div></div>
+          <div class="stat grn"><div class="v">24/7</div><div class="l">Check balances anytime</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">9</span></div>
+</section>
+
+<!-- ================= 10. WHY IT MATTERS ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Your Benefit</div>
+    <h1>Why this matters <span class="lite">for you</span></h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col">
+        <div class="card" style="background:#fff"><h3>🏠 For Cleaning Clients</h3>
+          <ul class="tick" style="margin-top:4px">
+            <li>Clear written quote — exact price from the catalogue</li>
+            <li><b>Official receipt</b> for every payment</li>
+            <li>Monthly reminders — you never miss a service</li>
+            <li>Your history is kept — discounts and follow-ups are easy</li>
+          </ul>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card" style="background:#fff"><h3>👩‍🍳 For Househelp Employers</h3>
+          <ul class="tick" style="margin-top:4px">
+            <li><b>Professional contract</b> — English &amp; Swahili, signed terms</li>
+            <li>Commission is clear: 150,000 / 250,000 / 300–500,000 by term</li>
+            <li>Dee Cleaners <b>manages salary disbursement</b> to the househelp</li>
+            <li>Complaints handled &amp; <b>replacements arranged</b> quickly</li>
+          </ul>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card" style="background:#fff"><h3>🤝 For Everyone</h3>
+          <ul class="tick" style="margin-top:4px">
+            <li><b>Transparency</b> — you see exactly what you paid and why</li>
+            <li><b>Accountability</b> — every record is permanent and traceable</li>
+            <li><b>Reliability</b> — reminders and follow-ups happen automatically</li>
+            <li><b>Professionalism</b> — documents that build trust</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">10</span></div>
+</section>
+
+<!-- ================= 11. LIVE DEMO ================= -->
+<section class="slide">
+  <div class="pad">
+    <div class="eyebrow">Live Demo</div>
+    <h1>See it <span class="lite">in action</span></h1>
+    <div class="bar"></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 430px">
+        <p class="lead">The system is live and works on any device with internet.</p>
+        <div class="card" style="background:#fff;margin-top:16px">
+          <h3>🌐 Web app</h3>
+          <p style="font-size:19px;word-break:break-all"><b style="color:#2d9ed6">deecleaners.github.io/manager</b></p>
+        </div>
+        <ul class="tick" style="margin-top:8px">
+          <li>Opens directly in the browser — nothing to install</li>
+          <li>Phone, tablet, laptop — the same system</li>
+          <li>Business data stays in the secure business workbook</li>
+          <li>Add it to your home screen like an app</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="card" style="background:linear-gradient(160deg,#213668,#2e69a2);color:#fff;border:none">
+          <h3 style="color:#fff">What you can see today</h3>
+          <ul class="tick" style="margin-top:6px">
+            <li style="color:#fff">Live dashboard with revenue and profit charts</li>
+            <li style="color:#fff">Orders, customers, payments and receipts</li>
+            <li style="color:#fff">Househelp placements, contracts and terms</li>
+            <li style="color:#fff">Finance &amp; Virtual Funds — the six ledgers</li>
+            <li style="color:#fff">Monthly reports exported in one PDF</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">11</span></div>
+</section>
+
+<!-- ================= 12. THANK YOU ================= -->
+<section class="slide thank">
+  <div class="pad">
+    <div class="eyebrow" style="color:#6ec4ec">Asante · Thank You</div>
+    <h1>Karibu Dee Cleaners!</h1>
+    <div class="bar"></div>
+    <p class="lead" style="max-width:760px">Professional cleaning and househelp services — transparent, accountable and easy to work with.</p>
+    <div class="contact-box" style="margin-top:26px;max-width:620px">
+      <b>📞</b> +255 693 806 051<br>
+      <b>✉️</b> deecleanerscleaningservices@gmail.com<br>
+      <b>📍</b> Magomeni, Mikumi
+    </div>
+    <div style="margin-top:22px;display:flex;gap:12px">
+      <span style="background:rgba(255,255,255,.12);padding:8px 18px;border-radius:24px;font-size:15px">Diana Deogratius — Founder</span>
+      <span style="background:rgba(255,255,255,.12);padding:8px 18px;border-radius:24px;font-size:15px">Dee Cleaners Cleaning Services</span>
+    </div>
+  </div>
+  <div class="foot" style="border-top-color:rgba(255,255,255,.18);color:#9db9d8">
+    <img src="../assets/dee_cleaners_logo/dee_cleaners_logo.png" alt=""> Dee Cleaners — Business Management System <span class="pg">12</span>
+  </div>
+</section>
+
+<script>
+  // Live-presentation helpers: arrow keys / space navigate between slides.
+  const slides = document.querySelectorAll('.slide');
+  let i = 0;
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+      e.preventDefault(); i = Math.min(slides.length - 1, i + 1); slides[i].scrollIntoView({ behavior: 'smooth' });
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+      e.preventDefault(); i = Math.max(0, i - 1); slides[i].scrollIntoView({ behavior: 'smooth' });
+    } else if (e.key === 'f') {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+      else document.exitFullscreen();
+    }
+  });
+</script>
+</body>
+</html>
