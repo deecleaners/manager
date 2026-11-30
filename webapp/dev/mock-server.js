@@ -1484,6 +1484,8 @@ function handleAction(action, d) {
     case 'createLedgerTransfer': return createLedgerTransfer(d);
     case 'deleteLedgerTransfer': return deleteLedgerTransfer(d);
     case 'createReconciliation': return createReconciliation(d);
+    case 'updateReconciliation': return updateReconciliation(d);
+    case 'deleteReconciliation': return deleteReconciliation(d);
     case 'updateFinanceLedger': return updateFinanceLedger(d);
     case 'updateFinanceSettings': return updateFinanceSettings(d);
     default: throw new Error('Unknown action: ' + action);
@@ -1734,6 +1736,34 @@ const createReconciliation = d => {
     ledgerTotal: data.totals.portfolio, difference: bank - data.totals.portfolio,
     notes: clean(d.notes)
   });
+  return getFinanceData();
+};
+
+// Fix a mistaken reconciliation entry — mirrors Code.gs updateReconciliation.
+const updateReconciliation = d => {
+  const id = clean(d.id);
+  if (!id) throw new Error('Reconciliation ID is required');
+  const r = db.financeReconciliations.find(x => x.id === id);
+  if (!r) throw new Error('Reconciliation not found: ' + id);
+  const data = getFinanceData();
+  if (d.date !== undefined) r.date = validDate(d.date);
+  if (d.notes !== undefined) r.notes = clean(d.notes);
+  if (d.bankBalance !== undefined) {
+    const bank = num(d.bankBalance);
+    if (clean(d.bankBalance) === '' || !isFinite(bank)) throw new Error('Bank balance (CRDB) is required');
+    r.bankBalance = bank;
+  }
+  r.ledgerTotal = data.totals.portfolio;
+  r.difference = r.bankBalance - data.totals.portfolio;
+  return getFinanceData();
+};
+
+const deleteReconciliation = d => {
+  const id = clean(d.id);
+  if (!id) throw new Error('Reconciliation ID is required');
+  const idx = db.financeReconciliations.findIndex(x => x.id === id);
+  if (idx < 0) throw new Error('Reconciliation not found: ' + id);
+  db.financeReconciliations.splice(idx, 1);
   return getFinanceData();
 };
 

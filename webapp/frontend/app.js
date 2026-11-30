@@ -4202,7 +4202,7 @@ function finRenderBank(ctx) {
     <div class="table-wrap" style="margin-top:14px">
       ${recons.length ? `<table class="data"><thead><tr>
         <th>Reconciliation</th><th>Date</th><th class="num">Bank Balance (CRDB)</th>
-        <th class="num">Ledgers Total</th><th class="num">Difference</th><th>Notes</th>
+        <th class="num">Ledgers Total</th><th class="num">Difference</th><th>Notes</th><th></th>
       </tr></thead><tbody>
       ${recons.map(r => `<tr>
         <td class="row-sub nowrap">${esc(r.id)}</td>
@@ -4211,6 +4211,10 @@ function finRenderBank(ctx) {
         <td class="num">${fmtMoney(r.ledgerTotal)}</td>
         <td class="num ${r.difference >= 0 ? 'fin-pos' : 'fin-neg'}">${r.difference >= 0 ? '+' : '−'}${fmtMoney(Math.abs(r.difference))}</td>
         <td>${esc(r.notes || '—')}</td>
+        <td><div class="table-actions">
+          <button class="icon-btn" title="Edit" data-edit="${esc(r.id)}">✏️</button>
+          <button class="icon-btn" title="Delete" data-del="${esc(r.id)}">🗑️</button>
+        </div></td>
       </tr>`).join('')}
       </tbody></table>` : emptyHTML('🏦', 'No bank reconciliations yet', 'Bonyeza Record CRDB Bank Balance kuanza kupatanisha benki na ledgers.')}
     </div>
@@ -4242,6 +4246,45 @@ function finBindBank(ctx) {
         toastOK('Bank balance recorded ✓'); m.close(); ctx.reload(nd);
       } catch (err) { toastErr(err.message); }
     });
+  });
+  $$('[data-edit]', $('#fin-body')).forEach(b => b.addEventListener('click', () => {
+    const r = ctx.data.reconciliations.find(x => x.id === b.dataset.edit);
+    if (r) finReconEditModal(ctx, r);
+  }));
+  $$('[data-del]', $('#fin-body')).forEach(b => b.addEventListener('click', async () => {
+    const r = ctx.data.reconciliations.find(x => x.id === b.dataset.del);
+    if (!r) return;
+    if (await confirmDialog('Delete reconciliation?', `Reconciliation ${r.id} (${fmtDate(r.date)} — ${fmtMoneyTZS(r.bankBalance)}) will be removed from the list.`, { danger: true })) {
+      try {
+        const nd = await api('deleteReconciliation', { id: r.id });
+        toastOK('Reconciliation deleted'); ctx.reload(nd);
+      } catch (err) { toastErr(err.message); }
+    }
+  }));
+}
+
+function finReconEditModal(ctx, r) {
+  const m = openModal('Edit Reconciliation ' + r.id, `
+    <div class="form-grid">
+      <div class="field"><label>Date</label>${inputHTML('fin-r-e-date', r.date, 'date')}</div>
+      <div class="field"><label>Bank balance (TZS) <span class="req">*</span></label>${inputHTML('fin-r-e-bal', r.bankBalance, 'number', '0')}</div>
+      <div class="field full"><label>Notes</label>${inputHTML('fin-r-e-notes', r.notes, 'text', '')}</div>
+      <div class="field full fin-hint">Iliyorekodiwa awali: <b>${fmtMoneyTZS(r.bankBalance)}</b> mnamo ${fmtDate(r.date)}. System itahesabu tena tofauti dhidi ya jumla ya ledgers ya sasa.</div>
+    </div>
+    <div class="modal-foot" style="padding:14px 0 0">
+      <button class="btn btn-ghost" id="fin-r-e-cancel">Cancel</button>
+      <button class="btn btn-primary" id="fin-r-e-save">Save</button>
+    </div>`);
+  $('#fin-r-e-cancel').addEventListener('click', m.close);
+  $('#fin-r-e-save').addEventListener('click', async () => {
+    if (val('fin-r-e-bal') === '') { setInvalid('fin-r-e-bal', true); toastErr('Bank balance is required'); return; }
+    try {
+      const nd = await api('updateReconciliation', {
+        id: r.id, date: val('fin-r-e-date') || todayISO(),
+        bankBalance: valNum('fin-r-e-bal'), notes: val('fin-r-e-notes')
+      });
+      toastOK('Reconciliation updated ✓'); m.close(); ctx.reload(nd);
+    } catch (err) { toastErr(err.message); }
   });
 }
 

@@ -513,6 +513,8 @@ function handleAction(action, d) {
     case 'createLedgerTransfer': return createLedgerTransfer(d);
     case 'deleteLedgerTransfer': return deleteLedgerTransfer(d);
     case 'createReconciliation': return createReconciliation(d);
+    case 'updateReconciliation': return updateReconciliation(d);
+    case 'deleteReconciliation': return deleteReconciliation(d);
     case 'updateFinanceLedger': return updateFinanceLedger(d);
     case 'updateFinanceSettings': return updateFinanceSettings(d);
     default:
@@ -3285,6 +3287,43 @@ function createReconciliation(d) {
   var dest = Math.max(sheet.getLastRow() + 1, DATA_START_ROW);
   sheet.getRange(dest, 1, 1, 6).setValues([[r.id, r.date, r.bankBalance,
     r.ledgerTotal, r.difference, r.notes]]);
+  return getFinanceData();
+}
+
+/** Fix a mistaken reconciliation entry — date, amount or notes. The ledgers
+ *  snapshot and difference are recomputed exactly like createReconciliation. */
+function updateReconciliation(d) {
+  var id = clean(d.id);
+  if (!id) throw new Error('Reconciliation ID is required');
+  var rowIdx = findRowByValue(FINANCE_SHEETS.RECONCILIATIONS, 1, id);
+  if (rowIdx < 0) throw new Error('Reconciliation not found: ' + id);
+  var oldRow = sh(FINANCE_SHEETS.RECONCILIATIONS).getRange(rowIdx, 1, 1, 6).getValues()[0];
+  var bank = num(d.bankBalance);
+  if (d.bankBalance !== undefined && (clean(d.bankBalance) === '' || !isFinite(bank))) {
+    throw new Error('Bank balance (CRDB) is required');
+  }
+  var data = getFinanceData();
+  var bankFinal = d.bankBalance !== undefined ? bank : num(oldRow[2]);
+  var r = {
+    id: id,
+    date: d.date !== undefined ? validDate(d.date) : strDate(oldRow[1]),
+    bankBalance: bankFinal,
+    ledgerTotal: data.totals.portfolio,
+    difference: bankFinal - data.totals.portfolio,
+    notes: d.notes !== undefined ? clean(d.notes) : clean(oldRow[5])
+  };
+  sh(FINANCE_SHEETS.RECONCILIATIONS).getRange(rowIdx, 1, 1, 6).setValues([[
+    r.id, r.date, r.bankBalance, r.ledgerTotal, r.difference, r.notes
+  ]]);
+  return getFinanceData();
+}
+
+function deleteReconciliation(d) {
+  var id = clean(d.id);
+  if (!id) throw new Error('Reconciliation ID is required');
+  var rowIdx = findRowByValue(FINANCE_SHEETS.RECONCILIATIONS, 1, id);
+  if (rowIdx < 0) throw new Error('Reconciliation not found: ' + id);
+  deleteFinanceRow(FINANCE_SHEETS.RECONCILIATIONS, rowIdx, 6);
   return getFinanceData();
 }
 
